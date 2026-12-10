@@ -1551,3 +1551,66 @@ textarea {
 #player-full.pf-immo.idle .pf-cover-ring {
   transform: none;
 }
+
+/* 33) 1.0.35 第十三版：沉浸态海报下方的基础播放控制（随机 / 上一首 / 播放暂停 / 下一首）。
+   节点由 bridge.js 的 installImmoControls 插进 .pf-cover-col 的最后，
+   所以天然跟着封面列居中、跟着 --pf-cover-size 走，不需要任何定位计算。
+   普通态一律不出现（沉浸态以外用户有整条底栏）。 */
+#pf-immo-ctl { display: none; }
+#player-full.pf-immo #pf-immo-ctl {
+  /* 绝对定位挂在封面列底下（top:100% 就是 meta 的下沿），
+     这样它**不参与 .pf-cover-col 的尺寸计算** ——
+     一开始写成普通 flex 子项时，col 被撑到 max-width 50vw，
+     封面跟着从 left 48 挪到 150，整块海报就"跑右边去了"。
+     挂 absolute 之后 col 的宽度仍然只由 meta(406) 决定，封面位置原样不动。 */
+  display: flex;
+  position: absolute;
+  top: 100%;
+  left: 50%;
+  transform: translateX(-50%);
+  margin-top: clamp(14px, 3vh, 30px);
+  align-items: center;
+  justify-content: center;
+  gap: clamp(10px, 2.4vh, 26px);
+}
+.pf-immo-btn {
+  width: clamp(40px, 5.4vh, 54px);
+  height: clamp(40px, 5.4vh, 54px);
+  flex: 0 0 auto;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 0;
+  border-radius: 50%;
+  border: 1px solid rgba(255, 255, 255, 0.14);
+  background: rgba(255, 255, 255, 0.07);
+  color: rgba(255, 255, 255, 0.88);
+  cursor: pointer;
+  -webkit-tap-highlight-color: transparent;
+  transition: transform 0.16s ease, background 0.16s ease, color 0.16s ease, border-color 0.16s ease;
+}
+.pf-immo-btn svg { width: 55%; height: 55%; display: block; }
+.pf-immo-btn:active {
+  transform: scale(0.93);
+  background: rgba(255, 255, 255, 0.16);
+}
+/* 中间那颗播放/暂停大一号、亮一档 */
+.pf-immo-btn.pf-immo-play {
+  width: clamp(48px, 6.4vh, 64px);
+  height: clamp(48px, 6.4vh, 64px);
+  background: rgba(255, 255, 255, 0.16);
+  border-color: rgba(255, 255, 255, 0.22);
+  color: #fff;
+}
+/* 播放/暂停图标纯 CSS 跟 #player-full.playing 走 —— 不用 JS 去同步图标 */
+#pf-immo-ctl .i-play,
+#pf-immo-ctl .i-pause { display: flex; align-items: center; justify-content: center; }
+#pf-immo-ctl .i-pause { display: none; }
+#player-full.playing #pf-immo-ctl .i-play { display: none; }
+#player-full.playing #pf-immo-ctl .i-pause { display: flex; }
+/* 随机开着的时候点亮 */
+.pf-immo-btn#pf-immo-shuffle.on {
+  color: #7ad0ff;
+  background: rgba(122, 208, 255, 0.16);
+  border-color: rgba(122, 208, 255, 0.42);
+}

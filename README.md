@@ -2288,6 +2288,42 @@ finally { S.fetchingLyrics.delete(track.path); if (!ok) markLyricsMissing(track)
 34 步自检 **34 PASS / 0 FAIL**（注意：`播放页 翻译 按钮` 这一步要**当前曲有译文**才稳，
 跑之前先切到有词的歌，否则会误报一条失败）。
 
+### 三之十三、沉浸态海报下方加基础播放控制（第十三版）
+
+用户要求：沉浸界面海报下方也要有 **上一首 / 下一首 / 暂停 / 随机播放** 四个基础按钮。
+
+**为什么不直接复用 `.pf-center` 那排按钮**：它在 `.pf-bottom` 里，而 `.pf-bottom` 在沉浸态是
+`opacity: 0` —— 父级的 opacity 子元素覆盖不了。硬要显示就得把整条底栏的透明度改回去，
+进度条、音量、收藏、均衡器全都会跟着冒出来，那就不是"基础控制"了。
+
+所以由 `bridge.js` 新增 `installImmoControls()`：在 `.pf-cover-col` 里插一个 `#pf-immo-ctl`，
+四个圆按钮，只在 `.pf-immo` 下显示（普通态 `display:none`，那边有整条底栏）。
+
+几个实现要点：
+
+| 问题 | 做法 |
+| --- | --- |
+| 点击会退出沉浸 | 每个按钮都 `stopPropagation`，且 `pointerdown / touchstart / mousemove` 也一并拦 —— 不拦就冒到 `#player-full` 触发 `pfWake`（跟当年 `#mb-pf-fs` 同一个坑） |
+| 按钮逻辑 | 不重写，一律转发给原按钮的 `click()`（`#pf-prev` / `#pf-play` / `#pf-next`），切歌、MediaSession、通知栏全按原逻辑走 |
+| 播放/暂停图标 | **纯 CSS** 跟 `#player-full.playing` 切（`.i-play` / `.i-pause` 两个 span），不用 JS 同步 |
+| 随机按钮 | 不是无脑 `cycleMode`（会从 list→one→shuffle 弹两次 toast）。改成"开/关"：已是随机就回列表循环，否则一路 cycle 到随机；中间把 `window.toast` 临时换成空函数，最后只播一条结果 |
+| 随机高亮 | `syncImmoShuffle()` 读 `S.mode`，挂在 `#player-full` 的 class 上做 MutationObserver（进入沉浸、切歌、暂停都会触发），另外监听普通态 `#pf-mode` 的 click 兜一层 |
+| **位置不能撑宽封面列** | 这条踩过：一开始 `#pf-immo-ctl` 是普通 flex 子项，`.pf-cover-col` 被撑到 `max-width: 50vw`（610px），封面从 `left 48` 挪到 `150`，右侧歌词区从 686 缩到 483 —— 整个海报"跑右边去了"。改成 `position: absolute; top: 100%; left: 50%; translateX(-50%)` 之后它不参与 col 的尺寸计算，col 宽度仍只由 meta(406) 决定 |
+
+**真机实测（1219×813 横屏）**：
+
+| 元素 | rect |
+| --- | --- |
+| `.pf-cover-col` | `[49, 158, 406, 482]`（和加按钮之前一致） |
+| `#pf-immo-ctl` | `[232, 664, 242, 52]`（封面列居中，挂在 meta 下沿再 +24） |
+| `.pf-lyrics-wrap` | `[484, 74, 686, 699]`（没被挤） |
+
+按钮逐个点过：下一首 → `The Ocean` ✅；播放/暂停 → `S.playing` 翻转且 `#player-full` 的
+`playing` class 跟着变、图标自动换 ✅；随机 → `list → shuffle`（按钮高亮 `on`）→ 再点回 `list` ✅；
+三次点击全程 `#player-full` 都保持 `pf-immo`，**没有退出沉浸** ✅
+
+34 步自检 **34 PASS / 0 FAIL**。
+
 ### 四、其它
 
 - 34 步自检全过（含新增的「均衡器 → 打开 / 关闭」两步）。

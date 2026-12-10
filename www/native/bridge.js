@@ -2565,6 +2565,111 @@
     }
   }
 
+  // ===== 沉浸态海报下方的基础播放控制（1.0.35 第十三版，用户要求）=====
+  // 只做四个：随机、上一首、播放/暂停、下一首。
+  // 为什么不直接复用 .pf-center 那排按钮：它在 .pf-bottom 里，而 .pf-bottom 在沉浸态
+  // 是 `opacity:0` —— 父级的 opacity 子元素没法覆盖，硬要显示就得把整条底栏的
+  // 透明度改回去，进度条/音量/收藏全都会跟着冒出来。
+  //
+  // 播放/暂停的图标**纯 CSS 切换**（跟 #player-full.playing 走），不需要 JS 同步；
+  // 点击一律转发给原按钮（#pf-prev / #pf-play / #pf-next）的 click，
+  // 这样按钮上的所有既有逻辑（切歌、MediaSession、通知栏）原样生效。
+  const IMMO_ICON = {
+    prev: '<svg width="24" height="24" viewBox="0 0 24 24" fill="currentColor"><path d="M6 5h2v14H6zM20 5v14L9.5 12z"/></svg>',
+    next: '<svg width="24" height="24" viewBox="0 0 24 24" fill="currentColor"><path d="M16 5h2v14h-2zM4 5v14l10.5-7z"/></svg>',
+    play: '<svg width="24" height="24" viewBox="0 0 24 24" fill="currentColor"><path d="M7 4.5v15l13-7.5z"/></svg>',
+    pause: '<svg width="24" height="24" viewBox="0 0 24 24" fill="currentColor"><path d="M6.5 4.5h4v15h-4zM13.5 4.5h4v15h-4z"/></svg>',
+    shuffle: '<svg viewBox="0 0 24 24" fill="none">'
+      + '<path d="M3 6.6h3.6c1.5 0 2.9.8 3.7 2l4.1 6.9c.8 1.2 2.2 2 3.7 2h1.5" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"/>'
+      + '<path d="M3 17.5h3.6c1.5 0 2.9-.8 3.7-2l4.1-6.9c.8-1.2 2.2-2 3.7-2h1.5" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"/>'
+      + '<path d="M17.6 4.1 20.1 6.6 17.6 9.1" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"/>'
+      + '<path d="M17.6 14.9 20.1 17.4 17.6 19.9" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"/>'
+      + '</svg>'
+  };
+
+  function syncImmoShuffle() {
+    const b = document.getElementById('pf-immo-shuffle');
+    if (!b) return;
+    let on = false;
+    try { on = (typeof S !== 'undefined' && S.mode === 'shuffle'); } catch (e) {}
+    b.classList.toggle('on', on);
+  }
+
+  function installImmoControls() {
+    const pf = playerFullEl();
+    const col = pf && pf.querySelector('.pf-cover-col');
+    if (!col) return;
+    if (!document.getElementById('pf-immo-ctl')) {
+      const box = document.createElement('div');
+      box.id = 'pf-immo-ctl';
+      box.innerHTML =
+        '<button class="pf-immo-btn" id="pf-immo-shuffle" title="随机播放">' + IMMO_ICON.shuffle + '</button>' +
+        '<button class="pf-immo-btn" id="pf-immo-prev" title="上一首">' + IMMO_ICON.prev + '</button>' +
+        '<button class="pf-immo-btn pf-immo-play" id="pf-immo-play" title="播放/暂停">' +
+          '<span class="i-play">' + IMMO_ICON.play + '</span>' +
+          '<span class="i-pause">' + IMMO_ICON.pause + '</span>' +
+        '</button>' +
+        '<button class="pf-immo-btn" id="pf-immo-next" title="下一首">' + IMMO_ICON.next + '</button>';
+      col.appendChild(box);
+
+      // 点击一律 stopPropagation：不拦的话会冒到 #player-full 上触发 pfWake，
+      // 表现就是「点一下播放，画面自己跳出沉浸态」（跟 #mb-pf-fs 当年同一个坑）。
+      const forward = function (selfId, targetId) {
+        const b = box.querySelector('#' + selfId);
+        if (!b) return;
+        b.addEventListener('click', function (e) {
+          e.stopPropagation();
+          const t = document.getElementById(targetId);
+          if (t) t.click();
+        });
+        ['pointerdown', 'mousedown', 'touchstart', 'touchend', 'mousemove'].forEach(function (ev) {
+          b.addEventListener(ev, function (e) { e.stopPropagation(); }, { passive: true });
+        });
+      };
+      forward('pf-immo-prev', 'pf-prev');
+      forward('pf-immo-play', 'pf-play');
+      forward('pf-immo-next', 'pf-next');
+
+      // 随机：不是无脑切到 shuffle，而是「开/关」——
+      // 已经是随机就切回列表循环，不是就一路 cycleMode 到随机。
+      // cycleMode 里带 toast，中间那几跳先把它静音，最后只播一条结果。
+      const sh = box.querySelector('#pf-immo-shuffle');
+      sh.addEventListener('click', function (e) {
+        e.stopPropagation();
+        try {
+          const target = (typeof S !== 'undefined' && S.mode === 'shuffle') ? 'list' : 'shuffle';
+          const realToast = window.toast;
+          window.toast = function () {};
+          try {
+            let guard = 0;
+            while (typeof S !== 'undefined' && S.mode !== target && guard++ < 5) cycleMode();
+          } finally {
+            window.toast = realToast;
+          }
+          if (typeof realToast === 'function') {
+            realToast('播放模式：' + (target === 'shuffle' ? '随机播放' : '列表循环'));
+          }
+        } catch (err) {}
+        syncImmoShuffle();
+      });
+      ['pointerdown', 'mousedown', 'touchstart', 'touchend', 'mousemove'].forEach(function (ev) {
+        sh.addEventListener(ev, function (e) { e.stopPropagation(); }, { passive: true });
+      });
+
+      // 普通态那排按钮里改了模式，也把这里的随机高亮跟上
+      const modeBtn = document.getElementById('pf-mode');
+      if (modeBtn) modeBtn.addEventListener('click', function () { setTimeout(syncImmoShuffle, 0); });
+    }
+    syncImmoShuffle();
+    // 进入沉浸、切歌、暂停播放都会改 #player-full 的 class，顺手同步一次高亮
+    if (pf && pf.__mbImmoCtlObserver !== true) {
+      pf.__mbImmoCtlObserver = true;
+      try {
+        new MutationObserver(syncImmoShuffle).observe(pf, { attributes: true, attributeFilter: ['class'] });
+      } catch (e) {}
+    }
+  }
+
   function installPosterFs() {
     const ctl = document.querySelector('#player-full .pf-controls');
     if (!ctl) return;
@@ -2654,6 +2759,10 @@
     installAmbient();
     setTimeout(installAmbient, 800);
     setTimeout(installAmbient, 2500);
+    // 沉浸态海报下方的基础播放控制（1.0.35 第十三版）
+    installImmoControls();
+    setTimeout(installImmoControls, 800);
+    setTimeout(installImmoControls, 2500);
     // 左下角缩略封面「点即出图」（1.0.19）+ 长按重抓封面（1.0.20）
     installFooterCoverFast();
     setTimeout(installFooterCoverFast, 600);
