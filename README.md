@@ -1378,3 +1378,78 @@ adb shell "pm install-commit <sessionId>"
 - 「复制路径」→ toast 显示「路径已复制…」，剪贴板写入成功 ✅
 - 版本角标 `安卓HD 1.0.30`（versionCode 31）
 
+## 1.0.31（2026-12-10）
+
+两件事：设置页撤掉「逐字点亮」，修掉海报页右上角「原文 / 翻译 / 逐字」三个开关点了没反应。
+
+### 一、设置页去掉「逐字点亮」
+
+安卓这边海报页右上角已经有一个「逐字」按钮，当场切换更直观；设置页那个复选框是同一份
+`settings.wordLyrics`，留着只会让人以为它才是总闸。
+
+改法在 `bridge.js` 的 `adaptAndroidUI()`，把 `set-word-lyrics` 加进已有的隐藏列表：
+
+```js
+['set-close-tray', 'set-autostart', 'set-word-lyrics'].forEach(function (id) {
+  const input = document.getElementById(id);
+  if (input) hideEl(input.closest('label') || input.parentElement);
+});
+```
+
+**只隐藏整行 label，input 节点必须留在 DOM 里。** `app.js` 的 `openSettings()` 第 8066 行、
+`btn-save-settings` 第 8118 行都是直接读 `$('set-word-lyrics').checked`，节点删掉就抛
+`null.checked`，整个设置面板连打开都会失败。留着 input 还有个好处：打开设置时它会被
+`wordLyricsOn()` 镜像成当前值，点「保存设置」写回的仍是用户在海报页选的那个状态，不会把逐字关掉。
+
+### 二、海报页三个开关点不动（真机复现 + 根因）
+
+现象：按钮看得见、位置也对，点上去毫无反应，翻译列不出现、逐字不亮。
+
+用 CDP 在真机（横屏 1219×813）量出来的证据：
+
+```
+.pf-top            rect  [0, 34, 1219, 58]   z-index 3  pointer-events auto
+.pf-lyrics-toolbar rect  [508, 51, 536, 40]  z-index 3
+翻译按钮 rect       [746, 57, 48, 28]  →  elementFromPoint(770, 71) = DIV.pf-top   ← 不是按钮
+```
+
+两条既有规则撞在一起：
+
+1. `android.css` §9 的 `#player-full.idle .pf-top { pointer-events: auto !important }`。
+   它本来是给触屏补 hover 用的（桌面版顶栏是「鼠标移入才出现」，平板没 hover 会一直半透明），
+   但它作用在**整条 `.pf-top`** 上 —— 那是个 1219×58 的透明空壳容器，里面只有一个返回键。
+2. §28.2 用 `margin-top: -80px` 把 `.pf-lyrics-toolbar` 抬到 `y≈51`（原来为了「按钮更靠上」），
+   正好钻进这条空壳的 34~92 区间里，于是点击全被空壳接走，`app.js` 的 click 处理器根本收不到事件。
+
+修法（`android.css` §29，追加在末尾）：
+
+```css
+/* 容器整条不吃点击，只让子元素（返回键）吃 */
+#player-full .pf-top,
+#player-full.idle .pf-top,
+#player-full.pf-immo .pf-top,
+#player-full.pf-immo.idle .pf-top { pointer-events: none !important; }
+
+#player-full .pf-top > *,
+#player-full.idle .pf-top > *,
+#player-full.pf-immo .pf-top > *,
+#player-full.pf-immo.idle .pf-top > * { pointer-events: auto !important; }
+
+/* 兜一层：同 z-index 时工具栏是空壳的下层 */
+#player-full .pf-lyrics-toolbar { position: relative; z-index: 4; }
+```
+
+视觉位置一点没动（还是靠顶），只改了谁接点击。**别再往 `.pf-top` 上加 `pointer-events: auto`**，
+一旦加上这三个按钮立刻失效。
+
+### 真机实测（小米平板 6S Pro / HyperOS，1.0.31 / versionCode 32）
+
+- 设置面板：`逐字点亮` 整行 `display:none`，`#set-word-lyrics` 节点仍在（`checked` 正常镜像），面板其余项不受影响 ✅
+- 横屏 1219×813：`.pf-top` 的 `pointer-events` 变 `none`，三个按钮 `elementFromPoint` 全部命中自己 ✅
+- 真 tap「翻译」：`pf.lyricModes` `["orig"] ↔ ["orig","trans"]` 互切，按钮 active 同步，双列渲染 ✅
+- 真 tap「逐字」：`S.settings.wordLyrics` 翻成 `true`、按钮 `.on`，连点三次逐次翻转、toast 与状态一致 ✅
+- 逐字 DOM 确认在跑：当前行 `span.pf-word` 的 `--p` 依次 `1.000 / 1.000 / 0.140 / 0.000`（已唱→正在唱→未唱）✅
+- 沉浸态（`pf-immo`）：工具栏按设计隐藏（rect 全 0），无遮挡问题 ✅
+- 竖屏 813×1219：两个开关同样命中自己 ✅
+- 版本角标 `安卓HD 1.0.31`，`mb.version = '1.0.31-android'`
+

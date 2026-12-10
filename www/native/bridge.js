@@ -705,7 +705,7 @@
   const AUDIO_RE = /\.(mp3|flac|wav|ogg|oga|opus|m4a|aac|mp4|webm|aif|aiff)$/i;
 
   const mb = {
-    version: '1.0.30-android',
+    version: '1.0.31-android',
 
     // ---- 曲库 ----
     pickFolders: function () {
@@ -1187,7 +1187,11 @@
     // 只在"真没权限"时由 topLyricEnable 去拉系统授权页
 
     // 托盘 / 开机自启 / 缓存路径（安卓走应用私有目录，写绝对路径没意义）
-    ['set-close-tray', 'set-autostart'].forEach(function (id) {
+    // 1.0.31：逐字点亮也从设置里撤掉 —— 海报页右上角那个「逐字」当场切换更直观，
+    // 两处开关同一份 settings.wordLyrics 会让人以为设置页那个才是总闸。
+    // 注意：只隐藏整行，input 本身必须留在 DOM 里 —— app.js 的 openSettings/saveSettings
+    // 直接读 $('set-word-lyrics').checked，删掉就抛 null 异常，整个设置面板都会打不开。
+    ['set-close-tray', 'set-autostart', 'set-word-lyrics'].forEach(function (id) {
       const input = document.getElementById(id);
       if (input) hideEl(input.closest('label') || input.parentElement);
     });

@@ -1360,3 +1360,33 @@ textarea {
   opacity: 0.38;
   margin-top: -2px;
 }
+
+/* ==========================================================================
+   29) 1.0.31 海报页右上角「原文 / 翻译 / 逐字」三个开关点不动
+   - 真机（小米平板 6S Pro 横屏 1219×813）复现：按钮 rect 在 y≈57~85，
+     elementFromPoint 命中的却是 .pf-top，点击全部被顶栏吃掉，app.js 收不到 click。
+   - 根因两条规则叠加：
+       ① §9 `#player-full.idle .pf-top{pointer-events:auto!important}`（触屏没 hover，
+          本意是让顶栏别淡出）作用在**整条** .pf-top 上 —— 它是个 1219×58 的透明空壳，
+          里面只有一个返回键；
+       ② §28.2 用 `margin-top:-80px` 把 .pf-lyrics-toolbar 抬到 y≈51，正好钻进这条空壳。
+   - 改法：顶栏容器整条不吃点击，只让它的子元素（返回键）吃。视觉位置不动。
+   ========================================================================== */
+#player-full .pf-top,
+#player-full.idle .pf-top,
+#player-full.pf-immo .pf-top,
+#player-full.pf-immo.idle .pf-top {
+  pointer-events: none !important;
+}
+#player-full .pf-top > *,
+#player-full.idle .pf-top > *,
+#player-full.pf-immo .pf-top > *,
+#player-full.pf-immo.idle .pf-top > * {
+  pointer-events: auto !important;
+}
+/* 兜一层：歌词工具栏本身必须稳在顶栏之上（同 z-index 时它是空壳的下层，见上） */
+#player-full .pf-lyrics-toolbar,
+#player-full.idle .pf-lyrics-toolbar {
+  position: relative;
+  z-index: 4;
+}
