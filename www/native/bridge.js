@@ -705,7 +705,7 @@
   const AUDIO_RE = /\.(mp3|flac|wav|ogg|oga|opus|m4a|aac|mp4|webm|aif|aiff)$/i;
 
   const mb = {
-    version: '1.0.29-android',
+    version: '1.0.30-android',
 
     // ---- 曲库 ----
     pickFolders: function () {
@@ -783,6 +783,10 @@
     // 返回的是 base64 dataURL（约 3~5KB），不是原图（原图几百 KB 会把 WebView 撑爆）。
     readThumb: function (path, size, key) { return nativeCall('readThumb', { path: path || '', key: key || '', size: size || 96 }); },
     saveThumb: function (key, dataUrl) { return nativeCall('saveThumb', { key: key, dataUrl: dataUrl }); },
+    // 1.0.30：设置面板的「缓存位置」用
+    cacheInfo: function () { return nativeCall('cacheInfo', {}); },
+    clearCache: function (what) { return nativeCall('clearCache', { what: what || 'all' }); },
+    openCacheDir: function (which) { return nativeCall('openCacheDir', { which: which || 'cover' }); },
     readLyricsFile: function (filePath) { return nativeCall('readLyricsFile', { filePath: filePath }); },
     saveCover: function (dataUrl, saveDir, artist, title) {
       return nativeCall('saveCover', { dataUrl: dataUrl, saveDir: saveDir || '', artist: artist || '', title: title || '' })
@@ -2462,12 +2466,180 @@
     // 工具菜单合并「自动修复 + 批量下载」（1.0.23）
     installToolboxMerge();
     [500, 1200, 2400, 4000].forEach(function (ms) { setTimeout(installToolboxMerge, ms); });
+    // 设置里的「缓存位置」（1.0.30）：路径 + 占用 + 打开 + 清空
+    installCachePanel();
+    [400, 1200, 3000].forEach(function (ms) { setTimeout(installCachePanel, ms); });
     // 播放模式顺序改成 列表循环 → 随机 → 单曲循环（1.0.27）
     installModeCycleOrder();
     [500, 1200, 2400, 4000].forEach(function (ms) { setTimeout(installModeCycleOrder, ms); });
     // 左上角 logo 点开安卓版 GitHub 仓库（1.0.28）
     installLogoGithub();
     [500, 1500, 3000].forEach(function (ms) { setTimeout(installLogoGithub, ms); });
+  }
+
+  // ---------------- 1.0.30：设置里的「缓存位置」 ----------------
+  // 桌面版那一行是可编辑的缓存路径输入框，安卓上写绝对路径没意义（分区存储），
+  // 早就被 hideAndroidOnlyParts() 隐藏了。这里在同一个位置插一块只读信息卡：
+  // 封面/歌词目录、缩略图目录、各自占用多少、一键打开、一键清空。
+  // 缩略图也从内部 cacheDir 搬到了外部私有目录（见 MusicBridgePlugin.thumbDir），
+  // 否则「打开」出去是一块文件管理器根本进不去的地方。
+  function fmtBytes(n) {
+    n = Number(n) || 0;
+    if (n <= 0) return '0 B';
+    if (n < 1024) return n + ' B';
+    if (n < 1024 * 1024) return (n / 1024).toFixed(1) + ' KB';
+    if (n < 1024 * 1024 * 1024) return (n / 1024 / 1024).toFixed(1) + ' MB';
+    return (n / 1024 / 1024 / 1024).toFixed(2) + ' GB';
+  }
+
+  function copyText(text) {
+    return new Promise(function (resolve) {
+      try {
+        if (navigator.clipboard && navigator.clipboard.writeText) {
+          navigator.clipboard.writeText(text).then(function () { resolve(true); },
+            function () { resolve(fallbackCopy(text)); });
+          return;
+        }
+      } catch (e) {}
+      resolve(fallbackCopy(text));
+    });
+  }
+
+  function fallbackCopy(text) {
+    try {
+      const ta = document.createElement('textarea');
+      ta.value = text;
+      ta.style.position = 'fixed';
+      ta.style.opacity = '0';
+      document.body.appendChild(ta);
+      ta.select();
+      const ok = document.execCommand('copy');
+      document.body.removeChild(ta);
+      return ok;
+    } catch (e) { return false; }
+  }
+
+  function installCachePanel() {
+    try {
+      const anchor = document.getElementById('set-cache-path');
+      if (!anchor) return;
+      const row = anchor.closest('.setting-row');
+      if (!row) return;
+      if (document.getElementById('mb-cache-block')) return;   // 已经装过
+
+      const box = document.createElement('div');
+      // 不能挂 .setting-row：style.css 里 `.settings-pop .setting-row{flex-direction:row}` 特异性更高，
+      // 会把这块压成横排（1.0.30 第一版就是这么踩的）。用独立类名自己控制布局。
+      box.className = 'mb-cache-block';
+      box.id = 'mb-cache-block';
+      box.innerHTML =
+        '<div class="mb-cache-label">缓存位置 <span class="mb-cache-total" id="mb-cache-total"></span></div>' +
+        '<div class="mb-cache-item">' +
+          '<div class="mb-cache-head">' +
+            '<span class="mb-cache-name">封面 / 歌词</span>' +
+            '<span class="mb-cache-size" id="mb-cache-size-cover">—</span>' +
+            '<button class="btn small ghost" data-mb-open="cover">复制路径</button>' +
+          '</div>' +
+          '<div class="mb-cache-path" id="mb-cache-path-cover">读取中…</div>' +
+        '</div>' +
+        '<div class="mb-cache-item">' +
+          '<div class="mb-cache-head">' +
+            '<span class="mb-cache-name">列表缩略图</span>' +
+            '<span class="mb-cache-size" id="mb-cache-size-thumb">—</span>' +
+            '<button class="btn small ghost" data-mb-open="thumb">复制路径</button>' +
+          '</div>' +
+          '<div class="mb-cache-path" id="mb-cache-path-thumb">读取中…</div>' +
+        '</div>' +
+        '<div class="mb-cache-actions">' +
+          '<button class="btn small ghost" data-mb-clear="cover">清空封面歌词</button>' +
+          '<button class="btn small ghost" data-mb-clear="thumb">清空缩略图</button>' +
+          '<button class="btn small ghost" data-mb-clear="all">全部清空</button>' +
+        '</div>' +
+        '<div class="mb-cache-hint">文件管理器里进：内部存储 → Android → media → cn.sunmanxu.musicsmx</div>';
+      row.parentNode.insertBefore(box, row.nextSibling);
+
+      // 桌面版那句「下方为封面歌词缓存路径」在安卓上不成立（下面改成只读信息卡了）
+      try {
+        const autoLabel = document.getElementById('set-auto-fetch');
+        const span = autoLabel && (autoLabel.closest('label') || autoLabel.parentElement);
+        if (span) {
+          const t = span.querySelector('span');
+          if (t) t.textContent = '自动获取封面与歌词';
+        }
+      } catch (e) {}
+
+      // 复制路径：Android 11+ 不允许第三方 App 用 intent 打开 Android/media、
+      // Android/data 下的目录（系统 documents provider 直接拒，见 1.0.30 排查），
+      // 所以这里不做「跳转文件管理器」，改成复制路径 + 告诉用户在哪一层。
+      box.querySelectorAll('[data-mb-open]').forEach(function (btn) {
+        btn.addEventListener('click', function (ev) {
+          ev.stopPropagation();
+          const which = btn.getAttribute('data-mb-open');
+          mb.cacheInfo().then(function (r) {
+            const p = which === 'thumb' ? (r && r.thumbDir) : (r && r.coverDir);
+            if (!p) { toastBox('还没拿到路径，稍后再试'); return; }
+            copyText(p).then(function (okCopy) {
+              toastBox(okCopy
+                ? '路径已复制。文件管理器里进：内部存储 → Android → media → cn.sunmanxu.musicsmx'
+                : '复制失败，路径：' + p);
+            });
+          }).catch(function () { toastBox('拿不到路径'); });
+        });
+      });
+
+      // 清空（二次确认；缩略图重抓要花时间，别让人手滑）
+      box.querySelectorAll('[data-mb-clear]').forEach(function (btn) {
+        btn.addEventListener('click', function (ev) {
+          ev.stopPropagation();
+          const what = btn.getAttribute('data-mb-clear');
+          const label = what === 'cover' ? '封面与歌词' : what === 'thumb' ? '列表缩略图' : '全部缓存';
+          const tip = what === 'thumb' || what === 'all'
+            ? '缩略图清掉后，列表滚动时会重新抓一遍封面（已下载的封面文件不受影响）。'
+            : '';
+          const ask = (typeof showConfirm === 'function')
+            ? showConfirm('清空' + label, '确定清空' + label + '吗？' + tip)
+            : Promise.resolve(true);
+          ask.then(function (ok) {
+            if (!ok) return;
+            mb.clearCache(what).then(function (r) {
+              const freed = r && r.freedBytes ? fmtBytes(r.freedBytes) : '0 B';
+              toastBox('已清空，释放 ' + freed);
+              refreshCacheInfo();
+            }).catch(function () { toastBox('清空失败'); });
+          });
+        });
+      });
+
+      // 面板每次打开都重新统计（清缓存、抓新封面后数字会变）
+      const modal = document.getElementById('settings-modal');
+      if (modal) {
+        new MutationObserver(function () {
+          if (!modal.hidden) setTimeout(refreshCacheInfo, 60);
+        }).observe(modal, { attributes: true, attributeFilter: ['hidden'] });
+      }
+      refreshCacheInfo();
+    } catch (e) {
+      console.warn('[mb] installCachePanel failed', e);
+    }
+  }
+
+  function refreshCacheInfo() {
+    try {
+      if (!document.getElementById('mb-cache-block')) return;
+      mb.cacheInfo().then(function (r) {
+        if (!r || !r.ok) return;
+        const set = function (id, v) { const el = document.getElementById(id); if (el) el.textContent = v; };
+        set('mb-cache-path-cover', r.coverDir || '—');
+        set('mb-cache-path-thumb', r.thumbDir || '—');
+        set('mb-cache-size-cover', fmtBytes(r.coverBytes) + ' · ' + (r.coverCount || 0) + ' 张 / ' + (r.lyricsCount || 0) + ' 个歌词');
+        set('mb-cache-size-thumb', fmtBytes(r.thumbBytes) + ' · ' + (r.thumbCount || 0) + ' 张');
+        set('mb-cache-total', '合计 ' + fmtBytes(r.totalBytes));
+        ['mb-cache-path-cover', 'mb-cache-path-thumb'].forEach(function (id) {
+          const el = document.getElementById(id);
+          if (el) el.title = el.textContent;
+        });
+      }).catch(function () {});
+    } catch (e) {}
   }
 
   // ---------------- 1.0.28：左上角 logo → 安卓版仓库 ----------------

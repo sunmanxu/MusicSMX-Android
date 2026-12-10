@@ -7,6 +7,7 @@ import android.graphics.Bitmap;
 import android.graphics.BitmapFactory;
 import android.net.Uri;
 import android.os.Build;
+import android.os.StrictMode;
 import android.provider.DocumentsContract;
 import android.util.Base64;
 import android.util.Log;
@@ -756,12 +757,63 @@ public class MusicBridgePlugin extends Plugin {
 
     // ==================== 列表缩略封面（1.0.12） ====================
     // 列表每行左侧要一张小封面。内嵌封面原图动辄几百 KB，1380 首全塞进 WebView 会把内存打爆，
-    // 所以这里不返回原图：解标签 → 居中裁方 → 缩到 96px → JPEG(质量 78) → 落到 cacheDir/thumbs
+    // 所以这里不返回原图：解标签 → 居中裁方 → 缩到 96px → JPEG(质量 78) → 落到 thumbs 目录
     // （约 3~5KB/张，按“路径 MD5”命名），第二次直接读文件。解析跑在后台线程，不堵 UI。
+    //
+    // 1.0.30：目录从内部 cacheDir 换到 Android/media/<包名>/thumbs ——
+    // 内部缓存文件管理器看不见，用户「清理缓存」/系统省空间会把上千张缩略图一起删掉，
+    // 下次进软件全靠重新联网抓（1.0.22~1.0.25 那几版就是反复治这个）。
+    // 选 media 而不是 data：Android/data 下的目录连系统「文件」都会拒开（权限报错）。
     private File thumbDir() {
-        File d = new File(getContext().getCacheDir(), "thumbs");
+        File d = new File(StorageHelper.mediaBase(getContext()), "thumbs");
         if (!d.exists()) d.mkdirs();
+        migrateLegacyThumbs(d);
         return d;
+    }
+
+    private boolean legacyThumbsMigrated = false;
+
+    /** 一次性把老位置的缩略图搬到新目录（跨分区 rename 会失败，所以复制后再删） */
+    private void migrateLegacyThumbs(File target) {
+        if (legacyThumbsMigrated) return;
+        legacyThumbsMigrated = true;
+        File legacyData = getContext().getExternalFilesDir(null);
+        if (legacyData == null) legacyData = getContext().getFilesDir();
+        File[] legacies = new File[]{
+            new File(getContext().getCacheDir(), "thumbs"),          // 1.0.12~1.0.29
+            new File(legacyData, "thumbs")                          // 1.0.30 第一版（Android/data 下）
+        };
+        for (File legacy : legacies) {
+            try {
+                if (legacy == null || !legacy.exists()
+                    || legacy.getAbsolutePath().equals(target.getAbsolutePath())) continue;
+                File[] files = legacy.listFiles();
+                if (files == null || files.length == 0) { legacy.delete(); continue; }
+                int moved = 0;
+                for (File f : files) {
+                    try {
+                        File to = new File(target, f.getName());
+                        if (!to.exists()) {
+                            if (!f.renameTo(to)) {
+                                FileInputStream in = new FileInputStream(f);
+                                FileOutputStream out = new FileOutputStream(to);
+                                try {
+                                    byte[] buf = new byte[8192];
+                                    int n;
+                                    while ((n = in.read(buf)) > 0) out.write(buf, 0, n);
+                                } finally { in.close(); out.close(); }
+                            }
+                        }
+                        f.delete();
+                        moved++;
+                    } catch (Throwable ignore) {}
+                }
+                legacy.delete();
+                Log.i(TAG, "thumbs migrated from " + legacy.getAbsolutePath() + ": " + moved + " files");
+            } catch (Throwable t) {
+                Log.w(TAG, "thumb migrate failed", t);
+            }
+        }
     }
 
     private String thumbKey(String path) {
@@ -961,6 +1013,179 @@ public class MusicBridgePlugin extends Plugin {
     @PluginMethod
     public void writeTextFile(PluginCall call) {
         call.resolve(wrap(saf.writeTextFile(call.getString("filePath", ""), call.getString("text", ""))));
+    }
+
+    // ==================== 缓存位置（1.0.30） ====================
+    // 设置面板要显示「封面歌词在哪、缩略图在哪、各占多少、能不能清」。
+    // 封面(.jpg/.png/.webp) 和歌词(.lrc/.lrc.json) 同处一个目录（StorageHelper.defaultCacheDir），
+    // 按扩展名分开统计；缩略图单独一个 thumbs 目录。
+
+    private static final String[] IMG_EXT = {".jpg", ".jpeg", ".png", ".webp"};
+
+    private static long dirBytes(File d, String[] exts, int[] counter) {
+        if (d == null || !d.exists()) return 0;
+        long sum = 0;
+        File[] files = d.listFiles();
+        if (files == null) return 0;
+        for (File f : files) {
+            if (f.isDirectory()) { sum += dirBytes(f, exts, counter); continue; }
+            if (exts != null) {
+                String n = f.getName().toLowerCase();
+                boolean hit = false;
+                for (String e : exts) if (n.endsWith(e)) { hit = true; break; }
+                if (!hit) continue;
+            }
+            sum += f.length();
+            if (counter != null) counter[0]++;
+        }
+        return sum;
+    }
+
+    @PluginMethod
+    public void cacheInfo(PluginCall call) {
+        JSObject o = jo();
+        try {
+            File cacheDir = StorageHelper.defaultCacheDir(getContext());
+            File thumbs = thumbDir();
+            int[] cCover = {0}, cLyric = {0}, cThumb = {0};
+            long bCover = dirBytes(cacheDir, IMG_EXT, cCover);
+            long bLyric = dirBytes(cacheDir, new String[]{".lrc", ".json"}, cLyric);
+            long bThumb = dirBytes(thumbs, null, cThumb);
+            o.put("coverDir", cacheDir.getAbsolutePath());
+            o.put("lyricsDir", cacheDir.getAbsolutePath());
+            o.put("thumbDir", thumbs.getAbsolutePath());
+            o.put("coverCount", cCover[0]);
+            o.put("lyricsCount", cLyric[0]);
+            o.put("thumbCount", cThumb[0]);
+            o.put("coverBytes", bCover);
+            o.put("lyricsBytes", bLyric);
+            o.put("thumbBytes", bThumb);
+            o.put("totalBytes", bCover + bLyric + bThumb);
+            o.put("ok", true);
+        } catch (Throwable t) {
+            try { o.put("ok", false); o.put("error", String.valueOf(t.getMessage())); } catch (Exception ignore) {}
+        }
+        call.resolve(o);
+    }
+
+    /** what: all | cover | lyrics | thumb */
+    @PluginMethod
+    public void clearCache(PluginCall call) {
+        JSObject o = jo();
+        String what = call.getString("what", "all");
+        if (what == null || what.isEmpty()) what = "all";
+        long freed = 0;
+        int deleted = 0;
+        try {
+            File cacheDir = StorageHelper.defaultCacheDir(getContext());
+            boolean doAll = "all".equals(what);
+            if (doAll || "cover".equals(what)) {
+                long before = dirBytes(cacheDir, IMG_EXT, null);
+                int[] cnt = {0};
+                deleteMatching(cacheDir, IMG_EXT, cnt);
+                freed += before; deleted += cnt[0];
+            }
+            if (doAll || "lyrics".equals(what)) {
+                long before = dirBytes(cacheDir, new String[]{".lrc", ".json"}, null);
+                int[] cnt = {0};
+                deleteMatching(cacheDir, new String[]{".lrc", ".json"}, cnt);
+                freed += before; deleted += cnt[0];
+            }
+            if (doAll || "thumb".equals(what)) {
+                File thumbs = thumbDir();
+                long before = dirBytes(thumbs, null, null);
+                int[] cnt = {0};
+                deleteMatching(thumbs, null, cnt);
+                freed += before; deleted += cnt[0];
+            }
+            o.put("ok", true);
+            o.put("freedBytes", freed);
+            o.put("deleted", deleted);
+        } catch (Throwable t) {
+            try { o.put("ok", false); o.put("freedBytes", freed); o.put("error", String.valueOf(t.getMessage())); } catch (Exception ignore) {}
+        }
+        call.resolve(o);
+    }
+
+    private void deleteMatching(File d, String[] exts, int[] counter) {
+        if (d == null || !d.exists()) return;
+        File[] files = d.listFiles();
+        if (files == null) return;
+        for (File f : files) {
+            if (f.isDirectory()) { deleteMatching(f, exts, counter); continue; }
+            if (exts != null) {
+                String n = f.getName().toLowerCase();
+                boolean hit = false;
+                for (String e : exts) if (n.endsWith(e)) { hit = true; break; }
+                if (!hit) continue;
+            }
+            if (f.delete() && counter != null) counter[0]++;
+        }
+    }
+
+    /**
+     * 打开缓存目录。
+     * 三条路依次试（前两条在 Android 11+ 都被挡过，所以必须留后路）：
+     *  1) ExternalStorageProvider 文档 URI —— Android/data 下的路径它直接拒（权限报错），
+     *     Android/media 下同样要求 URI 授权，基本行不通；
+     *  2) file:// + 目录 mime —— 关掉 StrictMode 的 FileUriExposure 检查后，小米「文件管理」认；
+     *  3) 都失败就把路径回给渲染层，前端提示「已复制路径」。
+     */
+    @PluginMethod
+    public void openCacheDir(PluginCall call) {
+        JSObject o = jo();
+        String which = call.getString("which", "cover");
+        File target;
+        try {
+            target = "thumb".equals(which) ? thumbDir() : StorageHelper.defaultCacheDir(getContext());
+        } catch (Throwable t) {
+            try { o.put("ok", false); o.put("error", "拿不到目录"); } catch (Exception ignore) {}
+            call.resolve(o);
+            return;
+        }
+        String abs = target.getAbsolutePath();
+        boolean opened = false;
+        String lastErr = "";
+        try {
+            StrictMode.setVmPolicy(new StrictMode.VmPolicy.Builder().build());   // 允许 file:// 外发
+        } catch (Throwable ignore) {}
+        String[] mimes = {"resource/folder", "vnd.android.document/directory", "inode/directory"};
+        for (String mime : mimes) {
+            try {
+                Intent i = new Intent(Intent.ACTION_VIEW);
+                i.setDataAndType(Uri.fromFile(target), mime);
+                i.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK | Intent.FLAG_GRANT_READ_URI_PERMISSION);
+                if (i.resolveActivity(getContext().getPackageManager()) == null) {
+                    lastErr = "没有应用能打开文件夹（" + mime + "）";
+                    continue;
+                }
+                getContext().startActivity(i);
+                opened = true;
+                break;
+            } catch (Throwable t) {
+                lastErr = String.valueOf(t.getMessage());
+                Log.w(TAG, "openCacheDir via " + mime + " failed", t);
+            }
+        }
+        if (!opened) {
+            try {
+                String rel = abs.startsWith("/storage/emulated/0/") ? abs.substring("/storage/emulated/0/".length()) : abs;
+                Uri docUri = DocumentsContract.buildDocumentUri("com.android.externalstorage.documents", "primary:" + rel);
+                Intent i = new Intent(Intent.ACTION_VIEW);
+                i.setDataAndType(docUri, "vnd.android.document/directory");
+                i.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK | Intent.FLAG_GRANT_READ_URI_PERMISSION);
+                getContext().startActivity(i);
+                opened = true;
+            } catch (Throwable t) {
+                lastErr = String.valueOf(t.getMessage());
+            }
+        }
+        try {
+            o.put("ok", opened);
+            o.put("path", abs);
+            if (!opened) o.put("error", lastErr);
+        } catch (Exception ignore) {}
+        call.resolve(o);
     }
 
     @PluginMethod

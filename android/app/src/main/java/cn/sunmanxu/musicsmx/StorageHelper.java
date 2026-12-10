@@ -68,11 +68,30 @@ public class StorageHelper {
         return d;
     }
 
-    /** 封面/歌词缓存默认目录：外部应用私有目录，文件管理器能看见，不需要任何权限 */
-    public static File defaultCacheDir(Context ctx) {
+    /**
+     * 缓存根目录（1.0.30）。三档，从好到差：
+     *  1) Android/media/<包名>/  —— 文件管理器能进、系统「清理缓存」不碰、也不需要任何权限；
+     *     而且 ExternalStorageProvider 允许 ACTION_VIEW 打开它（Android/data 下会被它拒掉，
+     *     所以光用 getExternalFilesDir 是"看得见但点不进去"）。
+     *  2) Android/data/<包名>/files —— 没有 media 目录时兜底（能写，但「打开」会失败）。
+     *  3) 内部 filesDir —— 最后兜底。
+     */
+    public static File mediaBase(Context ctx) {
+        try {
+            File[] dirs = ctx.getExternalMediaDirs();
+            if (dirs != null && dirs.length > 0 && dirs[0] != null) {
+                if (!dirs[0].exists()) dirs[0].mkdirs();
+                return dirs[0];
+            }
+        } catch (Throwable ignore) {}
         File base = ctx.getExternalFilesDir(null);
         if (base == null) base = ctx.getFilesDir();
-        File c = new File(base, "cache");
+        return base;
+    }
+
+    /** 封面/歌词缓存默认目录 */
+    public static File defaultCacheDir(Context ctx) {
+        File c = new File(mediaBase(ctx), "cache");
         if (!c.exists()) c.mkdirs();
         return c;
     }

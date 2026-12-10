@@ -1316,3 +1316,65 @@ adb shell "pm install-create -r -t -S <字节数>"
 adb shell "cat /data/local/tmp/ms.apk | pm install-write -S <字节数> <sessionId> base"
 adb shell "pm install-commit <sessionId>"
 ```
+
+## 1.0.30（2026-12-10）
+
+**① 设置里加「缓存位置」**
+
+桌面版设置里那一行是可编辑的缓存路径输入框，安卓上早就被 `hideAndroidOnlyParts()` 隐藏了（写绝对路径没意义）。
+这一版在原位置插一块只读信息卡，内容：
+
+- **封面 / 歌词**：目录路径、占用大小、文件数（`x 张 / y 个歌词`）
+- **列表缩略图**：目录路径、占用大小、张数
+- 右上角 `合计 xx MB`
+- `清空封面歌词` / `清空缩略图` / `全部清空`（都走二次确认，清完 toast 报「释放 xx MB」，面板数字立刻刷新）
+- 面板每次打开自动重新统计（`MutationObserver` 盯 `#settings-modal` 的 `hidden`）
+
+原生侧新增三个方法：`cacheInfo()` 返回两份目录的路径/字节数/文件数，`clearCache(what)` 按 `cover|lyrics|thumb|all` 删，
+`openCacheDir(which)` 见下面第③条。
+
+**② 缩略图目录从内部缓存搬到 `Android/media/<包名>/thumbs`**
+
+以前缩略图在 `getCacheDir()/thumbs`——**文件管理器看不见，用户点「清理缓存」或系统省空间时会被整批删掉**，
+下次进软件全靠重新联网抓。这正是 1.0.22~1.0.25 反复治的问题，根子一直没动。
+
+现在落在 `getExternalMediaDirs()[0]`，即：
+
+```
+/storage/emulated/0/Android/media/cn.sunmanxu.musicsmx/thumbs
+```
+
+选 `media` 而不是 `data` 的原因：`Android/data` 下的目录连系统「文件」都拒开（见第③条实测报错），
+`Android/media` 至少文件管理器能正常进。封面/歌词的默认目录也跟着换成 `Android/media/<包名>/cache`。
+
+老位置的两个缩略图目录（内部 `cache/thumbs`、上一版的 `Android/data/…/files/thumbs`）在首次进目录时一次性搬过来，
+跨分区 rename 失败就复制再删，搬完删空目录。
+
+**③ 「打开目录」在 Android 11+ 上做不到，改成「复制路径」**
+
+先说结论：**第三方 App 没法用 intent 把文件管理器定位到 `Android/data` 或 `Android/media` 下的目录**。三条路都试过：
+
+| 方式 | 结果 |
+| --- | --- |
+| `ACTION_VIEW` + `com.android.externalstorage.documents` 文档 URI | `SecurityException: UID 10365 does not have permission to content://…/primary%3AAndroid%2Fdata%2F…`（`Android/media` 同样报） |
+| `ACTION_VIEW` + `file://` + `resource/folder` / `vnd.android.document/directory` / `inode/directory` | `resolveActivity` 全为 null，这台小米平板上没有应用注册处理目录型 intent |
+| `ACTION_OPEN_DOCUMENT(_TREE)` + `EXTRA_INITIAL_URI` | 能拉起文件管理器，但 `Android/media` 是受保护目录，界面顶部直接提示「无法使用此文件夹，请选择其他文件夹」，落回存储根 |
+
+所以按钮做成**「复制路径」**：点一下复制到剪贴板，`toast` 提示「文件管理器里进：内部存储 → Android → media → cn.sunmanxu.musicsmx」。
+`openCacheDir()` 的原生实现留着（先试 file:// 再退 documents URI），将来系统放开或换机型能用上。
+
+**④ 踩坑：布局被 `.settings-pop .setting-row` 吃掉**
+
+第一版信息卡挂了 `class="setting-row mb-cache-block"`，结果整块被压成横排、路径文本挤成一列宽。
+原因：`style.css` 里 `.settings-pop .setting-row { flex-direction: row }` 特异性 (0,2,0)，高于 `.mb-cache-block` 的 (0,1,0)，
+`android.css` 后加载也盖不住。改成独立类名 `mb-cache-block`（不带 `setting-row`）后正常。
+
+**真机实测**（小米平板 6S Pro / HyperOS）：
+
+- 目录：`/storage/emulated/0/Android/media/cn.sunmanxu.musicsmx/{cache,thumbs}` ✅
+- `cacheInfo()` 数字与真实文件一致（清空前 24 张 / 60057 B）✅
+- 点「清空缩略图」→ 二次确认弹窗 → 确认 → `freedBytes` 精确（60057），面板 2 秒内刷成 `0 B · 0 张`、合计 `0 B` ✅
+- 清空后滚动列表 6 屏，缩略图重新生成到 157 张 / 454678 B（清空不影响使用）✅
+- 「复制路径」→ toast 显示「路径已复制…」，剪贴板写入成功 ✅
+- 版本角标 `安卓HD 1.0.30`（versionCode 31）
+

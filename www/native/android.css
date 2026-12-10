@@ -1247,3 +1247,116 @@ textarea {
   border-radius: 2px;
   transition: width 0.2s linear;
 }
+
+/* ---------------- 1.0.30：设置里的「缓存位置」 ----------------
+   桌面版那行是路径输入框，安卓隐藏后在原位插一块只读信息卡。
+   配色跟设置面板其他项一致，靠 --accent 和低透明度分隔，不做成"大黑块"。*/
+.mb-cache-block {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  padding: 10px 12px;
+  border-radius: 12px;
+  background: rgba(255, 255, 255, 0.045);
+  border: 1px solid rgba(255, 255, 255, 0.07);
+}
+.mb-cache-block .setting-label {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 8px;
+  margin: 0;
+  font-size: 12px;
+  opacity: 0.85;
+}
+.mb-cache-total {
+  font-size: 11px;
+  opacity: 0.6;
+  font-variant-numeric: tabular-nums;
+}
+.mb-cache-item {
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+}
+.mb-cache-head {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+}
+.mb-cache-name {
+  font-size: 12px;
+  flex: 0 0 auto;
+}
+.mb-cache-size {
+  font-size: 11px;
+  opacity: 0.6;
+  flex: 1 1 auto;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-variant-numeric: tabular-nums;
+}
+.mb-cache-head .btn.small {
+  flex: 0 0 auto;
+  height: 26px;
+  line-height: 26px;
+  padding: 0 10px;
+  font-size: 11px;
+}
+.mb-cache-path {
+  font-size: 10.5px;
+  line-height: 1.45;
+  opacity: 0.45;
+  word-break: break-all;
+  font-family: ui-monospace, Menlo, Consolas, monospace;
+}
+.mb-cache-actions {
+  display: flex;
+  gap: 6px;
+  flex-wrap: wrap;
+  margin-top: 2px;
+}
+.mb-cache-actions .btn.small {
+  flex: 0 0 auto;
+  height: 28px;
+  line-height: 28px;
+  padding: 0 10px;
+  font-size: 11px;
+  opacity: 0.85;
+}
+.mb-cache-actions .btn.small:last-child {
+  margin-left: auto;
+  border-color: rgba(255, 120, 120, 0.35);
+  color: #ff9a9a;
+}
+
+/* 独立类名自己管布局：不继承 .setting-row（.settings-pop .setting-row 是横排、特异性更高） */
+.mb-cache-block {
+  display: flex;
+  flex-direction: column;
+  gap: 9px;
+  width: 100%;
+  box-sizing: border-box;
+  padding: 11px 12px;
+  border-radius: 12px;
+  background: rgba(255, 255, 255, 0.045);
+  border: 1px solid rgba(255, 255, 255, 0.07);
+}
+.mb-cache-block .mb-cache-label {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 8px;
+  font-size: 12px;
+  color: var(--text-dim);
+}
+
+.mb-cache-hint {
+  font-size: 10.5px;
+  line-height: 1.5;
+  opacity: 0.38;
+  margin-top: -2px;
+}
