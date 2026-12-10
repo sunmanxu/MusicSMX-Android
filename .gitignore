@@ -23,7 +23,8 @@ test/*.png
 test/*.jpg
 test/*.jpeg
 test/*.webp
-
+test/cast/
+test/tmp-*.js
 # ---------------- 杂项 ----------------
 *.log
 *.tmp

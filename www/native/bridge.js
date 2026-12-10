@@ -2353,6 +2353,39 @@
   // 退出口径：用户说「随便一点就可以退出沉浸式」，所以不再区分是自动开的还是手点开的 ——
   // 沉浸态下任何一次触摸/点击都直接退出（见 app.js 的 pfWake）。按钮在沉浸态里也一并藏掉，
   // 反正点哪儿都能出来，留着反而是块多余的补丁。
+  // 封面 FLIP：布局一切换，封面除了变大还会横向挪位（普通态居中、沉浸态靠左），
+  // 位置跳变没法用 transition 补间 —— 「先闪一下再放大」闪的就是位置那一下。
+  // 做法：切布局前后各量一次 rect，用 transform 把封面"钉"回旧位置旧尺寸，
+  // 再下一帧放成 none，让位移和缩放一起补间。纯合成层，不重排。
+  // 起点 scale 是 <1（缩小显示），缩小时位图是下采样的，不会糊。
+  function flipCover(pf, run) {
+    const ring = pf.querySelector('.pf-cover-ring');
+    if (!ring) { run(); return; }
+    const first = ring.getBoundingClientRect();
+    run();
+    const last = ring.getBoundingClientRect();
+    if (!first.width || !last.width) return;
+    const dx = first.left - last.left;
+    const dy = first.top - last.top;
+    const sx = first.width / last.width;
+    const sy = first.height / last.height;
+    if (Math.abs(dx) < 0.5 && Math.abs(dy) < 0.5 && Math.abs(sx - 1) < 0.005 && Math.abs(sy - 1) < 0.005) return;
+    ring.style.transition = 'none';
+    ring.style.transformOrigin = 'top left';
+    ring.style.transform = 'translate(' + dx + 'px,' + dy + 'px) scale(' + sx + ',' + sy + ')';
+    // 强制回流把起点样式落地（这是 FLIP 的关键一步），然后同一帧里就换成终点 +
+    // 声明 transition —— 不再等 requestAnimationFrame，否则要白等一帧，
+    // 手感上是"点下去先愣一下才开始动"。
+    ring.getBoundingClientRect();
+    ring.style.transition = 'transform 0.3s cubic-bezier(0.22, 0.61, 0.36, 1)';
+    ring.style.transform = 'none';
+    setTimeout(function () {
+      ring.style.transition = '';
+      ring.style.transform = '';
+      ring.style.transformOrigin = '';
+    }, 360);
+  }
+
   function setImmersive(on) {
     const pf = playerFullEl();
     if (!pf) return;
@@ -2387,9 +2420,11 @@
     };
     // 1.0.35 第五版：不再用 View Transition。
     // VT 要整页拍两张位图，在小米平板 6S Pro 上每次稳定吃 40~70ms 主线程尖峰（用户说的「顿一下」），
-    // 而且偶尔还会漏出中间帧（封面空一帧 / 新旧画面各半）。尺寸过渡全部交给 android.css §28.6 的
-    // CSS transition，这里只负责切 class。播放页已经隐藏时（关页面、切歌）本来就没什么可动画的。
-    apply();
+    // 而且偶尔还会漏出中间帧（封面空一帧 / 新旧画面各半）。
+    // 现在改成 FLIP：布局瞬间切好，封面用 transform 把"旧位置旧尺寸 → 新位置新尺寸"补间过去，
+    // 位移和缩放是同一条动画，不会再出现"先闪一下再放大"。
+    if (pf.hidden) { apply(); return; }
+    flipCover(pf, apply);
   }
 
   // 说明：为了填 View Transition 捕获期那 40ms 的封面空洞，曾经在这里塞过一张 fixed 的"封面底片"。
