@@ -1154,18 +1154,24 @@ textarea {
   gap: clamp(16px, 2.4vw, 52px);
 }
 #player-full.pf-immo .pf-cover-col {
+  /* 尺寸只认**小视口**（svh）：系统状态栏收起前后 vh 会从 813 变成 837 再被 insets 推回来，
+     封面就会"进去之后再长一截"，用户看到的就是二次放大。svh 取的是最保守那一档，
+     不管状态栏在不在都是同一个数，进入过程尺寸恒定。后一行覆盖前一行，老 WebView 只吃 vh。 */
   --pf-cover-size: clamp(260px, 58vh, 640px);
+  --pf-cover-size: clamp(260px, 58svh, 640px);
   max-width: 52vw;
 }
 #player-full.pf-immo .pf-lyrics-wrap {
   max-width: none;
   flex: 1 1 auto;
   height: clamp(320px, 86vh, 1100px);
+  height: clamp(320px, 86svh, 1100px);
 }
 /* 歌词字跟着画幅放大一档，才有"拉伸感"而不是一片留白 */
 #player-full.pf-immo .pf-lyric-line,
 #player-full.pf-immo .pf-lyric-row .pf-lyric-cell {
   font-size: calc(clamp(18px, calc(0.72vw + 1.16vh), 40px) * var(--lyric-scale, 1));
+  font-size: calc(clamp(18px, calc(0.72vw + 1.16svh), 40px) * var(--lyric-scale, 1));
 }
 /* 沉浸态下底部只剩那颗按钮：控制区压扁，别留一条黑带 */
 #player-full.pf-immo .pf-bottom {
@@ -1189,49 +1195,36 @@ textarea {
   transition: color 0.3s ease, text-shadow 0.3s ease;
 }
 
-/* 28.7 进出沉浸改用 View Transition 做「morph」。
-   1.0.35 第三版：用户仍嫌生硬。根因是封面宽高属于**布局属性**，每帧都要重新排版 +
-   歌词重新换行，0.42s 里重排十几次，掉帧就是「卡着跳过去」的观感。
-   View Transition 的做法完全不同：浏览器把「改之前」和「改之后」各拍一张位图，
-   只对两个快照做 transform/opacity 补间，中间一帧都不重排，所以天然顺滑。
-   - pf-cover / pf-lyrics 两个名字让封面和歌词区做「共享元素」的位移+缩放补间；
-   - 顶栏/底栏这种「有→无」，由 root 的交叉淡入负责；
-   - 设备 WebView 是 Chrome 158，startViewTransition 从 111 起就有。 */
-#player-full .pf-cover-ring { view-transition-name: pf-cover; }
-#player-full .pf-lyrics-wrap { view-transition-name: pf-lyrics; }
-
-::view-transition-group(pf-cover),
-::view-transition-group(pf-lyrics) {
-  animation-duration: 0.52s;
-  animation-timing-function: cubic-bezier(0.32, 0.72, 0, 1);
-}
-::view-transition-old(pf-cover),
-::view-transition-new(pf-cover),
-::view-transition-old(pf-lyrics),
-::view-transition-new(pf-lyrics) {
-  animation-duration: 0.52s;
-  animation-timing-function: cubic-bezier(0.32, 0.72, 0, 1);
-  /* 缩放时加一点模糊过渡，边缘不会「硬」 */
-  mix-blend-mode: normal;
-}
-/* 关键：共享元素**不要**再做一次交叉淡化。
-   Chrome 默认是 old 淡出 + new 淡入，两块半透明图叠在黑底上，中间那几帧封面会整个"发灰、
-   像消失了"（真机逐帧录屏 f09 就抓到了这个鬼影）。几何补间交给 ::view-transition-group 就够了，
-   所以旧帧直接隐藏、新帧完全不透明。 */
-::view-transition-old(pf-cover),
-::view-transition-old(pf-lyrics) {
+/* 28.7 进出沉浸：**整页溶镜**，不做共享元素。
+   前几版给封面和歌词区打了 view-transition-name 做"共享元素长大"，方向是对的（不重排），
+   但这个 WebView 上有个躲不掉的问题：元素一旦被 VT 提走，它的快照要晚一两帧才上屏，
+   中间那帧原地是空的 —— 真机逐帧录屏每次都抓到「封面整块消失 40ms」，用户说的
+   「点一下海报闪一下」就是它。试过在旧画面里垫一张封面底片（fixed + z-index 9999 + 双 rAF
+   等它渲染）依然补不上，说明那一帧拍的是 VT 启动瞬间的、已经被提走旧元素的画面。
+   所以干脆不让任何元素被提走：整页做一张位图的淡入，新旧画面都不缺东西，
+   封面/歌词的尺寸变化在"新画面"里一步到位，靠这一层淡入盖住，观感是溶镜而不是硬切。 */
+/* root 这一层**绝对不做几何补间**。
+   收放系统状态栏会让视口高度从 813 变到 860，root 快照的前后尺寸就不一样；
+   默认 Chrome 会把整页快照按新尺寸缩放补间，屏幕上就是"整页猛一下放大再复位"——
+   用户说的「每次点沉浸按钮海报都闪一下」有一半是这个。
+   root 只保留淡入淡出（那是顶栏/底栏"有→无"的表现），尺寸交给封面歌词那两块共享元素。 */
+::view-transition-group(root) {
   animation: none;
-  opacity: 0;
 }
-::view-transition-new(pf-cover),
-::view-transition-new(pf-lyrics) {
+/* 另一半闪是"交叉淡化"：Chrome 默认让旧画面淡出 + 新画面淡入同时进行，
+   340ms 里两份半透明图叠在一起，整屏会先暗一档再亮回来。
+   改成旧画面原地不动、新画面盖着它淡进来，任何一帧都有完整画面，不会明暗跳动。 */
+::view-transition-old(root) {
   animation: none;
   opacity: 1;
 }
-::view-transition-old(root),
 ::view-transition-new(root) {
-  animation-duration: 0.34s;
-  animation-timing-function: ease;
+  /* 0.26s + 先快后慢：双影期压到 100 多毫秒，观感是"快一点地化过去"而不是糊一下 */
+  animation: vt-fade-in 0.26s cubic-bezier(0.2, 0.8, 0.25, 1) both;
+}
+@keyframes vt-fade-in {
+  from { opacity: 0; }
+  to   { opacity: 1; }
 }
 
 /* 不支持 View Transition 的老 WebView 退回 CSS 过渡（至少不是硬切） */
@@ -1258,6 +1251,7 @@ textarea {
   }
   #player-full.pf-immo .pf-cover-col {
     --pf-cover-size: min(40vh, 420px);
+    --pf-cover-size: min(40svh, 420px);
     max-width: 100%;
     flex-direction: column;
     align-items: center;
@@ -1494,4 +1488,13 @@ textarea {
 #player-full.idle .pf-bottom > *,
 #player-full.idle .pf-lyrics-toolbar > * {
   pointer-events: none !important;
+}
+
+/* 31) 1.0.35 第四版：沉浸态里禁止再套那层 idle 呼吸缩放。
+   桌面版 style.css:3252 有一条 `#player-full.idle .pf-cover-ring { transform: scale(1.03) }`
+   —— 电脑上是"静置后封面轻轻收一点"的装饰，但安卓这边静置 5 秒已经等于切进沉浸了：
+   封面先按 pf-immo 长到 471，5 秒后 idle 又叠 1.03 倍变成 486，
+   用户看到的就是「都进沉浸了，过五秒它又放大一次」。沉浸态下这层缩放必须关掉。 */
+#player-full.pf-immo.idle .pf-cover-ring {
+  transform: none;
 }

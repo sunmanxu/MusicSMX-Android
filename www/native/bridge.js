@@ -2339,6 +2339,9 @@
 
   function playerFullEl() { return document.getElementById('player-full'); }
 
+  // 沉浸态刚切换完的静默期（时间戳）。见 setImmersive 里的说明。
+  let IMMO_GUARD_UNTIL = 0;
+
   function isImmersive() {
     const pf = playerFullEl();
     return !!(pf && pf.classList.contains('pf-immo'));
@@ -2353,6 +2356,20 @@
   function setImmersive(on) {
     const pf = playerFullEl();
     if (!pf) return;
+    // 状态已经到了就别再走一遍：重复调用会再拍一次快照、再放一遍动画，
+    // 表现出来就是用户说的「点了之后闪一下」/「五秒后二次放大」。
+    if (pf.classList.contains('pf-immo') === !!on) return;
+    // 刚切完这段时间里，任何 mousedown/touchstart/mousemove 都不该被当成「用户要退出」——
+    // 点按钮那一下本身就会往 #player-full 冒泡，不拦住的话"进沉浸"和"退出沉浸"背靠背各跑一次。
+    IMMO_GUARD_UNTIL = Date.now() + 700;
+    try {
+      pf.querySelectorAll('[data-vt-ghost]').forEach(function (n) { n.remove(); });
+    } catch (e) {}
+    // 拍快照之前先在原位置铺一张「封面底片」：
+    // View Transition 会把 .pf-cover-ring（带 view-transition-name 的那个）从旧画面里抠掉、
+    // 换成独立的快照层，可快照层真正上屏要晚一两帧 —— 录屏 f05 抓到的就是这中间"封面整块空掉"
+    // 的一帧，用户说的「点一下海报闪一下」就是它。这张底片挂在 .pf-cover-col 上（没有名字，
+    // 会进旧快照），apply 里立刻删掉，所以只补旧画面、不会在新画面里多出一个封面。
     const apply = function () {
       pf.classList.toggle('pf-immo', !!on);
       const btn = document.getElementById('mb-pf-fs');
@@ -2377,10 +2394,16 @@
     apply();
   }
 
+  // 说明：为了填 View Transition 捕获期那 40ms 的封面空洞，曾经在这里塞过一张 fixed 的"封面底片"。
+  // 实测三次都补不上（旧快照拍的是"元素已被提走"的合成结果，后插的 DOM 赶不上），
+  // 最后改成不做共享元素、整页溶镜，这段就删了。详见 README 的「三之四」。
+
   // app.js 的 pfSleep / pfWake 通过这两个口子驱动静置沉浸（见 1.0.35 说明）
   try {
     window.__mbImmersive = {
       is: isImmersive,
+      // 刚切换完的 700ms 内，pfWake 不该把沉浸态收回去（点按钮那一下的鼠标/触摸事件会漏过来）
+      justToggled: function () { return Date.now() < IMMO_GUARD_UNTIL; },
       enter: function () {
         if (isImmersive()) return;
         setImmersive(true);
@@ -2406,6 +2429,11 @@
     btn.addEventListener('click', function (e) {
       e.stopPropagation();
       setImmersive(!isImmersive());
+    });
+    // 这颗按钮的按下/触摸事件不能冒到 #player-full —— 那边绑着 pfWake，
+    // 一冒上去就是「刚进沉浸立刻被自己这一下点醒」，画面连闪两次。
+    ['pointerdown', 'mousedown', 'touchstart', 'touchend', 'mousemove'].forEach(function (ev) {
+      btn.addEventListener(ev, function (e) { e.stopPropagation(); }, { passive: true });
     });
     box.appendChild(btn);
     ctl.insertBefore(box, ctl.firstChild);

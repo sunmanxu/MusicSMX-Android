@@ -5947,10 +5947,19 @@ function pfSleep() {
 function pfWake() {
   const el = $('player-full');
   if (!el || !pf.open) return;
-  el.classList.remove('idle');
-  document.body.classList.remove('pf-idle');
-  // 自动进的全屏，一碰就收回来；用户自己点开的那个不动
-  try { if (window.__mbImmersive) window.__mbImmersive.leave(); } catch (e) {}
+  // 刚点完全屏按钮的 700ms 内不放行「退出」：那一下的 mouse/touch 事件会顺着冒泡跑到
+  // #player-full，不拦住就是「进沉浸 → 立刻被同一指唤醒 → 退出」，用户看到海报闪一下，
+  // 然后又等 5 秒被静置重新放大。注意计时器该重置还是要重置，否则静置会提前到点。
+  let guarded = false;
+  try {
+    guarded = !!(window.__mbImmersive && window.__mbImmersive.justToggled && window.__mbImmersive.justToggled());
+  } catch (e) {}
+  if (!guarded) {
+    el.classList.remove('idle');
+    document.body.classList.remove('pf-idle');
+    // 自动进的全屏，一碰就收回来
+    try { if (window.__mbImmersive) window.__mbImmersive.leave(); } catch (e) {}
+  }
   clearTimeout(pfIdleTimer);
   pfIdleTimer = setTimeout(pfSleep, PF_IDLE_MS);
 }
