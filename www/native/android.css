@@ -1221,8 +1221,9 @@ textarea {
 }
 #player-full.pf-immo .pf-top { top: 0; }
 #player-full.pf-immo .pf-bottom { bottom: 0; }
-/* 这几块本来就在上面两条的子树里，单独再压一层是为了退出瞬间不闪出来 */
-#player-full.pf-immo .pf-meta,
+/* 这几块本来就在上面两条的子树里，单独再压一层是为了退出瞬间不闪出来。
+   注意 .pf-meta 不在其中：1.0.35 第九版起，沉浸态要保留歌名/歌手/专辑（用户要求
+   和进入沉浸前一致），只压掉进度条、控制条、侧栏、工具栏这些真正的"操作层"。 */
 #player-full.pf-immo .pf-progress,
 #player-full.pf-immo .pf-center,
 #player-full.pf-immo .pf-side-right,
@@ -1233,12 +1234,17 @@ textarea {
   opacity: 0 !important;
   pointer-events: none !important;
 }
-/* 歌名和歌词头部行淡出后别再占 60px：收成 0 高，封面才能真的居中撑满 */
-#player-full.pf-immo .pf-meta,
+/* 歌词头部行（原文/翻译的列头）淡出后别再占 60px */
 #player-full.pf-immo .pf-lyric-head-row {
   max-height: 0;
   margin: 0;
   overflow: hidden;
+}
+/* 歌名/歌手/专辑：留在封面正下方，间距比普通态松一点，别贴着封面 */
+#player-full.pf-immo .pf-meta {
+  opacity: 1 !important;
+  visibility: visible;
+  margin-top: clamp(14px, 2.4vh, 26px);
 }
 #player-full.pf-immo .pf-body {
   max-width: none;
@@ -1255,6 +1261,9 @@ textarea {
   --pf-cover-size: clamp(240px, 50vh, 560px);
   --pf-cover-size: clamp(240px, 50svh, 560px);
   max-width: 50vw;
+  /* 第九版：封面下面要放歌名/歌手/专辑了，整块往上提一档 ——
+     不然"封面 + 三行文字"整体居中后，封面中心会比之前的视觉重心低一截。 */
+  transform: translateY(clamp(-38px, -3vh, -18px));
 }
 #player-full.pf-immo .pf-lyrics-wrap {
   /* 这里原来写的是 max-width: none —— 而 none 不是长度，transition 直接失效，

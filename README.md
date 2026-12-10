@@ -2163,6 +2163,42 @@ DOM 首行与数据首行一致、`owner=true`。
 
 34 步自检 **34 PASS / 0 FAIL**。
 
+### 三之十、沉浸态也留歌名/歌手/专辑，海报整体上提（第十版）
+
+用户口径：「沉浸模式下的海报下方也添加歌名 歌手 专辑，跟进入沉浸式之前保持一致，
+这样的话可能海报得稍微上更靠上一点」。
+
+之前沉浸态是**把 `.pf-meta` 收成 0 高**（`max-height:0; margin:0; overflow:hidden` +
+`opacity:0 !important`）—— 当初这么写是为了让 406 的大封面在画面里真正居中。
+现在要留着它，改法只有两处，都在 `android.css` 的 §28.4：
+
+1. 把 `.pf-meta` 从「压透明」和「收 0 高」两条规则里**摘出来**，只留
+   `.pf-lyric-head-row` 继续收 0 高（那个是「原文/翻译」列头，留着没意义）；
+   再单独给 `.pf-immo .pf-meta` 补 `opacity:1; visibility:visible` 和
+   `margin-top: clamp(14px, 2.4vh, 26px)`（比普通态的 2.2vh 松一点，别贴着封面）。
+2. `#player-full.pf-immo .pf-cover-col` 加 `transform: translateY(clamp(-38px, -3vh, -18px))`，
+   把「封面 + 三行文字」整块往上提 —— 否则多出 56px 的 meta 后整体居中，
+   封面视觉重心会被压下去一截。
+
+**真机实测（1219×813 横屏，`Somewhere in Ann Arbor / Anson Seabra`）**：
+
+| | 普通态 | 沉浸态 |
+| --- | --- | --- |
+| `.pf-cover-ring` | 293 × 293，top 216 | 409 × 409，top **154**（原 204） |
+| `.pf-meta` | 406 × 56 | 406 × 56，top **584**，`opacity:1`、`visibility:visible` |
+| 封面 + meta 整块 | — | 154 → 640，中心 397（画面中心 406，**比居中再高 9px**） |
+
+meta 内容与普通态逐字一致（`#pf-title` = `Somewhere in Ann Arbor` + HQ 角标、
+`Anson Seabra` · `Somewhere in Ann Arbor`），对齐方式也一致 —— `.pf-meta` 本来就是
+`align-items:center; text-align:center`，普通态看着像左对齐只是因为歌名太长撑满了封面宽度。
+
+`.pf-meta` 在沉浸态**仍可点**（歌名跳详情、歌手/专辑筛库）：它挂在 `.pf-cover-col` 里，
+不在被 `pointer-events:none` 的 `.pf-top/.pf-bottom` 子树下，不需要额外放行。
+
+录帧复核（`--cast 900`，46 帧）：f00 普通态 → f20 底栏已隐、顶栏还在 → f40 稳定沉浸态，
+中间没有封面鬼影、没有整块白闪；环境色背景和封面浮动的动效照常跑。
+34 步自检 **34 PASS / 0 FAIL**。
+
 ### 四、其它
 
 - 34 步自检全过（含新增的「均衡器 → 打开 / 关闭」两步）。
