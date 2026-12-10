@@ -1453,3 +1453,83 @@ adb shell "pm install-commit <sessionId>"
 - 竖屏 813×1219：两个开关同样命中自己 ✅
 - 版本角标 `安卓HD 1.0.31`，`mb.version = '1.0.31-android'`
 
+## 1.0.32（2026-12-10）
+
+全量按钮交互复检，顺手抓到一个真 bug。
+
+### 真 bug：「歌词提前 + / 延后 −」点了完全没反应
+
+现象：播放页右侧竖向轨道那两个按钮点下去，数值永远停在 `0.0s`，歌词时间也不动。
+
+根因是**同名函数互相覆盖**。`app.js` 里有两个 `setLyricOffset`：
+
+| 行号 | 签名 | 用途 |
+|---|---|---|
+| 7873 | `setLyricOffset(v)` | 歌词同步偏移，单位**秒**，被「提前 / 延后」按钮调用 |
+| 12252 | `setLyricOffset(px, skipSave)` | 任务栏歌词的**像素**偏移，被 `#dlm-offset` 滑块调用 |
+
+函数声明会提升，**后出现的那个把前面的整个顶掉**。于是点「提前」实际执行的是像素版：
+把秒数 0.1 当成 px 写进 `S.settings.lyricTaskbarOffset`，而 `.lo-val` 读的是秒级那条
+`lyricOffset`，永远是 0 → 表现为「按了没反应」。
+
+修法：把像素版改名，调用点一起改（秒级那个保持原名，避免动 7914 / 7926 两个调用点）：
+
+```js
+// app.js:12252
+function setTaskbarLyricOffset(px, skipSave) { ... }
+// app.js:12507
+$('dlm-offset').addEventListener('input', (e) => setTaskbarLyricOffset(Number(e.target.value)));
+```
+
+顺手用「顶格 `function` 名重复」扫了一遍整个 `app.js`：376 个顶层函数现在无重名，
+顶层 `let/const` 也无重名（`appendPage` 有两处，但都是函数内局部作用域，互不干扰）。
+桌面仓库 `src/renderer/app.js` 里 `setLyricOffset` 只有一处，说明这个重名是安卓镜像
+移植时带进来的，不是上游问题。
+
+### 自检脚本修正（`test/cdp-steps.js`）
+
+原来这套 34 步自检有 9 步「假失败」，全是判据过时，不是功能坏了：
+
+| 步骤 | 原判据问题 | 改法 |
+|---|---|---|
+| 收藏按钮 | 还在点 `#btn-fav`（安卓早已换成 `#mb-fav`） | 改 `mb-fav` |
+| 封面 → 打开播放页 | 还在点 `#btn-cover-mini`（安卓入口是页脚 `#cover`） | 改 `cover` |
+| 播放键 → 开始播放 | 断言 `playing===true`，但进测试时歌本来就在播 | 改成「前后状态必须不同」 |
+| 搜索清空 | `b.trackCount === a.trackCount`，实际前后本来就不等 | 改成 `keyword===''` 且条数变多 |
+| 翻译 / 原文 | 读 `S.lyricsMode`（那是列表歌词面板的），播放页改的是 `pf.lyricModes` | 改读 `pf.lyricModes` |
+| 歌词提前 / 延后 | `querySelector('[data-lo="1"]')` 取到的是**歌词面板**里那份（安卓 `display:none`） | 锁定 `.lyric-offset.vertical [data-lo="1"]` |
+| 行距滑块 | 固定写 `1.6`，上一次跑完已经是 1.6，值不变 | 按当前值取反（1.5 ↔ 1.9） |
+
+现在 `node test/cdp.js --run` **34/34 全 PASS**，只剩一个 `favicon.ico 404`（Electron 时代残留，无影响）。
+
+判定逻辑也补了两处「设计如此不算失败」：本首没有翻译时点「翻译」只 toast 不报错；
+只剩「原文」一列时点原文会被拦下并 toast「至少保留一种歌词显示」。
+
+### 全量遮挡扫描结论
+
+新写了三个探针脚本，用 `cursor:pointer` 当「可点元素」判据（比只查 `button` 标签全得多）：
+
+- `test/probe-hit-all.js` —— 当前屏幕上所有可点元素做 `elementFromPoint`，命中不是自己就报遮挡
+- `test/probe-panels.js` —— 逐个打开浮层（排序 / 设置 / 队列抽屉 / 歌词面板）后分别扫
+- `test/probe-menus.js` —— 二级子菜单、右键菜单、工具菜单的位置是否掉出视口
+
+实测（横屏 1219×813，1.0.32）：
+
+- 主界面：可点元素 60 个，**0 个被遮挡**（另有十几个 `track-row` 报「中心在视口外」，那是滚动出屏的行，正常）
+- 排序菜单 9/9、设置面板 9/9、队列抽屉 14/14，内部按钮全部命中自己，面板 rect 全在视口内
+- 二级子菜单 `import-history-submenu` rect `[665,347,220,126]` 在屏内 ✅
+- 列表行右键菜单 20 项正常弹出，rect `[288,52,253,439]` 在屏内 ✅
+- 播放页：内部按钮全部命中自己（1.0.31 修完 `pf-top` 之后）
+
+**关于浮层能不能拖动**：全都不行，这是设计现状 —— 所有浮层都是 `position: fixed` 写死位置
+（设置面板居中、排序/工具菜单挂在按钮下方、队列抽屉贴右边、右键菜单跟鼠标点），
+没有任何一个绑了拖动逻辑。真机用 `adb shell input swipe` 在队列抽屉标题上拖 300px，
+rect 前后完全一致（`[889,72,330,653]` 纹丝不动）。要做拖动得新写，见下。
+
+### 真机实测（小米平板 6S Pro / HyperOS，1.0.32 / versionCode 33）
+
+- `node test/cdp.js --run`：**34 PASS / 0 FAIL** ✅
+- 「歌词提前 +」：`lyricOffset` 0 → 0.1，`.lo-val` 显示 `0.1s`；「延后 −」回到 0.0s ✅
+- 测试跑完已把用户设置还原（排序 `addedTime/-1`、行距 `1.0`、逐字 `true`、歌词偏移归零）✅
+- 版本角标 `安卓HD 1.0.32`，`mb.version = '1.0.32-android'`
+

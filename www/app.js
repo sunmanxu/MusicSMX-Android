@@ -12249,7 +12249,11 @@ function setLyricOpacity(op, skipSave, mode) {
   }
 }
 let lyricOffsetSaveTimer = null;
-function setLyricOffset(px, skipSave) {
+// 注意：这里叫 setTaskbarLyricOffset，不能叫 setLyricOffset ——
+// 第 7873 行已经有一个「歌词同步偏移（单位：秒）」的 setLyricOffset，
+// 同名函数声明会被后出现的这份覆盖，导致「歌词提前 / 延后」按钮点下去
+// 实际改的是任务栏歌词的像素偏移，秒数永远是 0.0s（1.0.31 修）。
+function setTaskbarLyricOffset(px, skipSave) {
   const v = clampLyricOffsetNum(px);
   S.settings.lyricTaskbarOffset = v;
   const slider = $('dlm-offset');
@@ -12504,7 +12508,7 @@ if ($('dlm-opacity')) {
 }
 // 水平平移滑块（仅任务栏模式显示；拖动实时生效，260ms 防抖落盘）
 if ($('dlm-offset')) {
-  $('dlm-offset').addEventListener('input', (e) => setLyricOffset(Number(e.target.value)));
+  $('dlm-offset').addEventListener('input', (e) => setTaskbarLyricOffset(Number(e.target.value)));
   $('dlm-offset').addEventListener('click', (e) => e.stopPropagation());
 }
 function refreshLyricOffsetUI() {
