@@ -1166,11 +1166,6 @@ textarea {
   50%  { transform: scale(1.27) translate3d(-2.4%, -1.6%, 0); }
   100% { transform: scale(1.15) translate3d(0, 0, 0); }
 }
-@keyframes pf-cover-float {
-  0%   { transform: translate3d(0, 0, 0) scale(1); }
-  50%  { transform: translate3d(0, -7px, 0) scale(1.014); }
-  100% { transform: translate3d(0, 0, 0) scale(1); }
-}
 @keyframes pf-cover-glow {
   0%, 100% { box-shadow: 0 26px 66px -8px rgba(0, 0, 0, 0.68), 0 0 0 1px rgba(255, 255, 255, 0.08); }
   50%      { box-shadow: 0 34px 88px -8px rgba(0, 0, 0, 0.72), 0 0 0 1px rgba(255, 255, 255, 0.16); }
@@ -1184,10 +1179,8 @@ textarea {
   animation: pf-bg-drift 46s ease-in-out infinite;
   will-change: transform;
 }
-#player-full.pf-immo .pf-cover-ring {
-  animation: pf-cover-float 7.5s ease-in-out infinite;
-  will-change: transform;
-}
+/* 封面「上下浮动 7px」这条动效按用户要求撤掉了（2026-12-10）：他说看着晃、不好看。
+   虽然只动 transform 成本极低，但既然不喜欢就不留。 */
 #player-full.pf-immo .pf-cover {
   animation: pf-cover-glow 7.5s ease-in-out infinite;
 }
@@ -1198,7 +1191,6 @@ textarea {
 /* 系统开了「减少动态效果」就全部停掉 */
 @media (prefers-reduced-motion: reduce) {
   #player-full.pf-immo #pf-ambient,
-  #player-full.pf-immo .pf-cover-ring,
   #player-full.pf-immo .pf-cover,
   #player-full.pf-immo .pf-lyric-row.active .pf-lyric-text,
   #player-full.pf-immo .pf-lyric-line.active .pf-lyric-text {
