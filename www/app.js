@@ -358,6 +358,7 @@ const S = {
   // 歌词
   lyrics: [],          // 解析后的歌词行 [{time, text, ttext, rtext, words}]
   lyricsCache: new Map(), // path -> {lrc, tlyric, rlyric, source} 文本缓存
+  lyricsOwnerPath: '',    // S.lyrics 当前属于哪首歌（按 path），防止切歌瞬间把旧词画上去
   lyricSource: '',     // 当前歌词来源标记（网易云音乐/QQ音乐/... /本地/手动导入），显示在歌词头部徽章
   lyricsMode: 'orig',  // orig=原文, trans=翻译, roma=音译
   coverCache: new Map(),   // path -> dataUrl 缓存
@@ -4507,10 +4508,27 @@ async function autoFillTranslation(track, lyricsData) {
   }
 }
 
+// 切歌竞态守卫（1.0.35 第八版）。
+// 歌词是异步取的：发出去的请求回来时，用户可能已经连点了两下「下一首」。
+// 这时候还按老习惯 renderLyrics(旧歌的词)，屏幕上就会是上一首/上几首的歌词 ——
+// 用户报的「明明播放的是下一首，显示的却还是上几首的歌词」正是这个。
+// 所有 await 之后的渲染都要先过这里：当前歌没变才准写。
+function lyricsStillFor(track) {
+  const cur = (S.tracks && S.current >= 0) ? S.tracks[S.current] : null;
+  return !!cur && !!track && cur.path === track.path;
+}
+
+function renderLyricsFor(track, data) {
+  if (!lyricsStillFor(track)) return false;
+  renderLyrics(data);
+  return true;
+}
+
 async function fetchAndApplyLyrics(track, silent = false) {
   if (!track || S.fetchingLyrics) return false;
   if (S.lyricsCache.has(track.path)) {
     const cached = S.lyricsCache.get(track.path);
+    if (!lyricsStillFor(track)) return false;
     renderLyrics(cached);
     applyLyricSourceFromData(cached);
     // 缓存里没有译文的，后台悄悄跨源补（不阻塞显示）
@@ -4541,7 +4559,7 @@ async function fetchAndApplyLyrics(track, silent = false) {
           source: '本地'
         };
         S.lyricsCache.set(track.path, lyricsData);
-        renderLyrics(lyricsData);
+        if (!renderLyricsFor(track, lyricsData)) return true;
         applyLyricSourceFromData(lyricsData);
         updateLyricsModeButtons();
         // 本地歌词没有翻译时，异步尝试网络获取有翻译的歌词
@@ -4558,7 +4576,7 @@ async function fetchAndApplyLyrics(track, silent = false) {
                 source: netRes.info?.source || ''
               };
               S.lyricsCache.set(track.path, newLyricsData);
-              renderLyrics(newLyricsData);
+              if (!renderLyricsFor(track, newLyricsData)) return;
               applyLyricSourceFromData(newLyricsData, '（翻译补全）');
               updateLyricsModeButtons();
               if (S.settings.saveLyrics) {
@@ -4588,7 +4606,7 @@ async function fetchAndApplyLyrics(track, silent = false) {
         source: res.info?.source || ''
       };
       S.lyricsCache.set(track.path, lyricsData);
-      renderLyrics(lyricsData);
+      if (!renderLyricsFor(track, lyricsData)) return true;
       // 显示歌词来源
       applyLyricSourceFromData(lyricsData);
       updateLyricsModeButtons();
@@ -4636,11 +4654,11 @@ async function fetchLyricsFromSource(source, track) {
         source: res.info?.source || source
       };
       S.lyricsCache.set(track.path, lyricsData);
-      renderLyrics(lyricsData);
+      if (!renderLyricsFor(track, lyricsData)) return;
       applyLyricSourceFromData(lyricsData);
       updateLyricsModeButtons();
       // 同步全屏歌词
-      if (pf && pf.open) {
+      if (pf && pf.open && lyricsStillFor(track)) {
         renderPFLyrics(parseLyrics(lyricsData));
       }
       toast(`已从${source}获取歌词`);
@@ -4667,10 +4685,10 @@ async function fetchLyricsFromSource(source, track) {
           source: fb.info?.source || ''
         };
         S.lyricsCache.set(track.path, lyricsData);
-        renderLyrics(lyricsData);
+        if (!renderLyricsFor(track, lyricsData)) return;
         applyLyricSourceFromData(lyricsData);
         updateLyricsModeButtons();
-        if (pf && pf.open) {
+        if (pf && pf.open && lyricsStillFor(track)) {
           renderPFLyrics(parseLyrics(lyricsData));
         }
         toast(`「${source}」无歌词，已自动切换至「${lyricsData.source || '其他词源'}」`);
@@ -4857,7 +4875,15 @@ function parseWordLyrics(yrcText) {
 function attachWordsToLines(lines, wordMap) {
   if (!lines || lines.length === 0 || !wordMap || wordMap.size === 0) return lines;
   const keys = [...wordMap.keys()].sort((a, b) => a - b);
+  // LRC 头部的「作词 : ../作曲 : ..」这类元信息行，时间常常和第一句撞在一起（都是 0.0~0.3s）。
+  // 它们本身没有逐字数据，只按时间就近匹配就会把第一句的逐字时间挂到"作曲"行上 ——
+  // 表现出来正是用户报的「切到下一首，第一句显示的却是别的词」（1.0.35 实测：
+  // S.lyrics[1].text 是「作曲 : Alan Walker…」，words 却是 "I'm sorry but"）。
+  // 所以元信息行直接跳过，交给后面的 synthWordTimings 按本行文本合成。
+  const META_RE = /^\s*(作词|作曲|编曲|制作人|制作|混音|母带|监制|录音|和声|吉他|贝斯|鼓|键盘|弦乐|发行|统筹|企划|出品|op|sp|词|曲)\s*[:：]/i;
+  const squash = function (s) { return (s || '').replace(/\s+/g, ''); };
   for (const line of lines) {
+    if (!line.text || META_RE.test(line.text)) continue;
     const target = Math.round(line.time * 1000);
     let lo = 0, hi = keys.length - 1, best = -1;
     while (lo <= hi) {
@@ -4867,7 +4893,16 @@ function attachWordsToLines(lines, wordMap) {
     let pick = -1;
     if (best >= 0 && Math.abs(keys[best] - target) <= 150) pick = best;
     else if (best + 1 < keys.length && Math.abs(keys[best + 1] - target) <= 150) pick = best + 1;
-    if (pick >= 0) line.words = wordMap.get(keys[pick]).words;
+    if (pick < 0) continue;
+    const cand = wordMap.get(keys[pick]);
+    if (!cand || !cand.words || !cand.words.length) continue;
+    // 时间对得上还不够，文本也得对得上：逐字数据和 LRC 偶尔差个标点，
+    // 所以只比前 6 个字，任一方以对方的开头为准都算同一句。
+    const lt = squash(line.text);
+    const wt = squash(cand.words.map(function (w) { return w.w; }).join(''));
+    if (!lt || !wt) continue;
+    if (lt !== wt && wt.indexOf(lt.slice(0, 6)) !== 0 && lt.indexOf(wt.slice(0, 6)) !== 0) continue;
+    line.words = cand.words;
   }
   return lines;
 }
@@ -4946,6 +4981,9 @@ function synthWordTimings(lines) {
 
 // 解析并渲染歌词（支持多版本：原文/翻译/音译）
 function renderLyrics(lyricsData) {
+  // 记下这份歌词属于哪首歌：切歌瞬间 S.lyrics 还停在上一首，
+  // 播放页刷新时如果只看"有没有歌词"就会把上一首渲染上去（用户报的错歌歌词之一）。
+  S.lyricsOwnerPath = (S.tracks && S.current >= 0 && S.tracks[S.current]) ? S.tracks[S.current].path : '';
   // 歌词重新渲染时清空DOM缓存和高亮索引
   lyricLinesCache = null;
   lastLyricActiveIdx = -1;
@@ -5871,8 +5909,8 @@ function openPlayerFull() {
     const r = audio.currentTime / audio.duration;
     $('pf-seek-fill').style.width = (r * 100) + '%';
   }
-  // 同步歌词
-  if (S.lyrics && S.lyrics.length > 0) {
+  // 同步歌词（同样要认归属，别把上一首的歌词画到这一首上）
+  if (S.lyrics && S.lyrics.length > 0 && S.lyricsOwnerPath === S.tracks[S.current].path) {
     renderPFLyrics(S.lyrics);
   } else if (S.lyricsCache.has(S.tracks[S.current].path)) {
     renderLyrics(S.lyricsCache.get(S.tracks[S.current].path));
@@ -6205,7 +6243,8 @@ function updatePlayerFull() {
   // 音量
   $('pf-volume').value = Math.round(S.volume * 100);
   // 歌词：如果有缓存就渲染，没有就显示"正在获取歌词..."
-  if (S.lyrics && S.lyrics.length > 0) {
+  // 注意 S.lyrics 要认归属：切歌那一瞬间它还停在上一首，不加判断就会把旧词画上去
+  if (S.lyrics && S.lyrics.length > 0 && S.lyricsOwnerPath === t.path) {
     renderPFLyrics(S.lyrics);
   } else if (S.lyricsCache.has(t.path)) {
     renderLyrics(S.lyricsCache.get(t.path));

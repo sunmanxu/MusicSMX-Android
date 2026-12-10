@@ -2116,6 +2116,53 @@ insets 在尾巴上弹（冻结修）→ 合成层撤销（transform identity �
 
 34 步自检 **34 PASS / 0 FAIL**。
 
+### 三之九、歌词串歌的两个真 bug + 沉浸态动效（第九版）
+
+用户报：**"播放的是下一首，显示的却还是上几首的歌词"**；另外想给沉浸态加点动效。
+
+**bug 1：逐字时间挂错了行，把第一句盖到了"作曲"行上。**
+`attachWordsToLines()` 只按时间就近（±150ms）把逐字数据（yrc/krc）贴到 LRC 行上，**完全不看文本**。
+而 LRC 头部的「作词 : ../作曲 : ..」时间常常和第一句撞在一起（都在 0.0~0.3s），
+于是真机实测拿到：
+
+```
+S.lyrics[1].text  = "作曲 : Alan Walker/Sabrina Carpenter/…"
+S.lyrics[1].words = ["I'm ", "sorry ", " ", "but"]     ← 第一句的逐字
+```
+
+播放页按逐字渲染，这一行就直接显示成 "I'm sorry but"，看上去就像"词还是上一首的"。
+修法：元信息行（作词/作曲/编曲/制作/混音/发行…）直接跳过，其余行除时间外再校验文本
+（去掉空白后比前 6 个字，任一方以对方开头就算同一句），对不上就不挂，交给
+`synthWordTimings` 按本行文本合成。修完逐行比对 66 行，`mismatchCount = 0`。
+
+**bug 2：歌词请求回来时用户早就切歌了。**
+`fetchAndApplyLyrics()` / `fetchLyricsFromSource()` 里多处 `await mb.fetchLyrics(...)`
+之后直接 `renderLyrics(...)`，没有任何"这还是当前歌吗"的校验。连点几下「下一首」，
+先发的请求后回来，就把上一首的词画到新歌上 —— 正是用户描述的现象。
+新增两个守卫：`lyricsStillFor(track)`（比 `track.path`）和 `renderLyricsFor(track, data)`，
+所有 await 之后的渲染都改走它们；`renderPFLyrics` 的调用点也加了同样的判断。
+另外 `S.lyrics` 加了归属标记 `lyricsOwnerPath`：切歌那一瞬间 `S.lyrics` 还停在上一首，
+播放页刷新时只看"有没有歌词"就会把旧词画上去，现在必须 path 对得上才行。
+
+压测：连点三次「下一首」，5 秒后 `cur=9 / Somewhere in Ann Arbor`，
+DOM 首行与数据首行一致、`owner=true`。
+
+**沉浸态动效**（用户要的"花里胡哨"）。全部只动 transform / opacity / text-shadow，
+不碰布局、不触发重排，所以既不会把切换搞脏，也不会在主线程抢时间；只在 `.pf-immo` 下运行：
+
+| 元素 | 动画 | 周期 |
+| --- | --- | --- |
+| 环境色背景 | 缓慢放大 + 漂移（scale 1.15 → 1.27） | 46s |
+| 封面 | 上下浮动 7px + 极轻微放大（1.014）+ 阴影呼吸 | 7.5s |
+| 当前歌词行 | 白光呼吸（text-shadow 16px → 30px） | 4.2s |
+
+系统开了「减少动态效果」时整套 `animation: none`。
+
+真机核对：`.pf-cover-ring` 的 `animationName = pf-cover-float`，运行中 transform 在变
+（`matrix(1.00979, …, -4.896)`），`#pf-ambient` 为 `pf-bg-drift`，当前行 1 个。
+
+34 步自检 **34 PASS / 0 FAIL**。
+
 ### 四、其它
 
 - 34 步自检全过（含新增的「均衡器 → 打开 / 关闭」两步）。

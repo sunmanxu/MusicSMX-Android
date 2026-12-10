@@ -1157,6 +1157,54 @@ textarea {
   will-change: opacity;
 }
 #player-full.pf-immo #pf-ambient { opacity: 1; visibility: visible; }
+
+/* 29.1 沉浸态的"活画面"（1.0.35 第八版，用户要的「花里胡哨」）。
+   全部只动 transform / opacity / text-shadow —— 不碰布局、不触发重排，
+   所以既不会把切换过程搞脏，也不占主线程。只在 pf-immo 下跑，普通态一律静止。 */
+@keyframes pf-bg-drift {
+  0%   { transform: scale(1.15) translate3d(0, 0, 0); }
+  50%  { transform: scale(1.27) translate3d(-2.4%, -1.6%, 0); }
+  100% { transform: scale(1.15) translate3d(0, 0, 0); }
+}
+@keyframes pf-cover-float {
+  0%   { transform: translate3d(0, 0, 0) scale(1); }
+  50%  { transform: translate3d(0, -7px, 0) scale(1.014); }
+  100% { transform: translate3d(0, 0, 0) scale(1); }
+}
+@keyframes pf-cover-glow {
+  0%, 100% { box-shadow: 0 26px 66px -8px rgba(0, 0, 0, 0.68), 0 0 0 1px rgba(255, 255, 255, 0.08); }
+  50%      { box-shadow: 0 34px 88px -8px rgba(0, 0, 0, 0.72), 0 0 0 1px rgba(255, 255, 255, 0.16); }
+}
+@keyframes pf-lyric-glow {
+  0%, 100% { text-shadow: 0 0 16px rgba(255, 255, 255, 0.14); }
+  50%      { text-shadow: 0 0 30px rgba(255, 255, 255, 0.34); }
+}
+
+#player-full.pf-immo #pf-ambient {
+  animation: pf-bg-drift 46s ease-in-out infinite;
+  will-change: transform;
+}
+#player-full.pf-immo .pf-cover-ring {
+  animation: pf-cover-float 7.5s ease-in-out infinite;
+  will-change: transform;
+}
+#player-full.pf-immo .pf-cover {
+  animation: pf-cover-glow 7.5s ease-in-out infinite;
+}
+#player-full.pf-immo .pf-lyric-row.active .pf-lyric-text,
+#player-full.pf-immo .pf-lyric-line.active .pf-lyric-text {
+  animation: pf-lyric-glow 4.2s ease-in-out infinite;
+}
+/* 系统开了「减少动态效果」就全部停掉 */
+@media (prefers-reduced-motion: reduce) {
+  #player-full.pf-immo #pf-ambient,
+  #player-full.pf-immo .pf-cover-ring,
+  #player-full.pf-immo .pf-cover,
+  #player-full.pf-immo .pf-lyric-row.active .pf-lyric-text,
+  #player-full.pf-immo .pf-lyric-line.active .pf-lyric-text {
+    animation: none !important;
+  }
+}
 /* 内容层压在环境背景之上 */
 #player-full .pf-body { position: relative; z-index: 2; }
 #player-full .pf-top,
