@@ -2199,6 +2199,36 @@ meta 内容与普通态逐字一致（`#pf-title` = `Somewhere in Ann Arbor` + H
 中间没有封面鬼影、没有整块白闪；环境色背景和封面浮动的动效照常跑。
 34 步自检 **34 PASS / 0 FAIL**。
 
+### 三之十一、再加一层视觉：光环 / 斜光 / 暗角颗粒 / 换歌入场（第十一版）
+
+用户问「还有没有什么更有视觉效果的特效」。第九版那四个动效（背景漂移、封面浮动、
+光晕呼吸、歌词发光）幅度都很小，只在"看得出在动"这一档；这一版补的是**一眼能看见**的四样，
+而且全部只碰 `transform` / `opacity`，跑起来仍然满帧。
+
+| 加的东西 | 做法 | 关键点 |
+| --- | --- | --- |
+| 封面背后的彩色光环 | `#pf-halo`，conic 渐变六色（粉/蓝/紫/绿/橙）糊 `blur(34px)`，`pf-orbit` 16s 转一圈，`opacity .35` | 节点插在 `.pf-cover-col` 最前面，尺寸 = `--pf-cover-size × 1.44`，所以普通态 293 是小光晕、沉浸态 406 自动长成一大团；`transform` 要留给 rotate，居中只能用负 margin |
+| 斜光扫过 | `.pf-cover::after`（亮带，`screen` 混合）+ `::before`（暗带，`multiply`），`pf-sheen` 11s 一轮，前 58% 藏起来不打扰 | **只做白色亮带在白底封面上等于没加**（Linkin Park 那张直接看不见），补一条落后 0.36s 的暗带才成"明暗交界"，亮底看暗带、暗底看亮带 |
+| 暗角 + 胶片颗粒 | `#pf-vignette`，一层 `radial-gradient` 压四角 + 一层 SVG `feTurbulence` 生成的静态噪点（`background-size: 160px`） | 只在 `.pf-immo` 下 `opacity:1`；颗粒是一次栅格化的贴图，跑起来零成本 |
+| 换歌入场 | WAAPI：封面 `opacity .12→1 / translateY(10px)→0 / scale(1.035)→1` 640ms；环境色 `opacity .25→1` 560ms | 用 WAAPI 而不写 CSS 动画，是因为 `.pf-cover` 已经被 `pf-cover-glow` 占了动画槽、`.pf-cover-ring` 被 `pf-cover-float` 占了 —— 同一元素两个 CSS animation 才会打架，WAAPI 不会 |
+
+**踩到的坑（值得记）**：光环一开始量出来 `width: 421px`、`animationName: none`、`opacity: 0.16`，
+看着像 CSS 没生效。实际是**量得太早** —— 那时 `#pf-halo` 刚被 `installAmbient` 插进 DOM、
+`opacity` 还在 0.7s 的过渡里，父级也还没挂上 `pf-immo`。等状态稳定再量：
+`width 585.213px`、`animationName pf-orbit`、`opacity 0.42`（当时值），全部正确。
+**结论：这类"刚插节点就立刻取计算样式"的断言一定要等状态稳定，否则会误判成 bug。**
+
+**帧时长实测（沉浸态，光环 + 扫光 + 颗粒 + 四个动效同时跑，180 帧）**：
+
+| 指标 | 值 |
+| --- | --- |
+| 平均帧间隔 | 16.6ms（满 60fps） |
+| p95 | 17.4ms |
+| 最大 | 23.9ms |
+| 超过 32ms 的卡顿帧 | **0** |
+
+34 步自检 **34 PASS / 0 FAIL**。
+
 ### 四、其它
 
 - 34 步自检全过（含新增的「均衡器 → 打开 / 关闭」两步）。

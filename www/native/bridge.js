@@ -2534,6 +2534,30 @@
   // 1.0.35 第八版：沉浸态的环境色背景。
   // 把当前封面图本身做成一个铺满整屏、强模糊、压暗的层，挂在 #player-full 的最底下。
   // 切歌时封面 <img> 的 src 会变，用 MutationObserver 跟着换，不用改任何渲染逻辑。
+  // 沉浸态换歌时的封面入场：从"稍微下沉 + 略放大 + 半透明"收回来。
+  // 用 WAAPI 一次性播，不占 CSS animation 槽 —— 这样不会跟 29.1 的
+  // pf-cover-float / pf-cover-glow 抢同一个属性，也不影响进入/退出沉浸。
+  function playSwapIn(img) {
+    if (!img || !isImmersive()) return;
+    if (typeof img.animate !== 'function') return;
+    if (window.matchMedia && window.matchMedia('(prefers-reduced-motion: reduce)').matches) return;
+    try {
+      img.animate([
+        { opacity: 0.12, transform: 'translate3d(0, 10px, 0) scale(1.035)' },
+        { opacity: 1, transform: 'translate3d(0, 0, 0) scale(1)' }
+      ], { duration: 640, easing: 'cubic-bezier(0, 0, 0.2, 1)' });
+    } catch (e) {}
+  }
+  // 环境色原来是硬切（backgroundImage 直接换），换歌瞬间整块底色"啪"一下变掉。
+  // 淡进来之后就跟封面入场对上拍了。
+  function fadeAmbient(el) {
+    if (!el || typeof el.animate !== 'function') return;
+    try {
+      el.animate([{ opacity: 0.25 }, { opacity: 1 }],
+        { duration: 560, easing: 'cubic-bezier(0, 0, 0.2, 1)' });
+    } catch (e) {}
+  }
+
   function installAmbient() {
     const pf = playerFullEl();
     if (!pf) return;
@@ -2543,12 +2567,32 @@
       el.id = 'pf-ambient';
       pf.insertBefore(el, pf.firstChild);
     }
+    // 暗角 + 颗粒的质感层（样式在 android.css §32.2），压在环境光之上、内容之下
+    if (!document.getElementById('pf-vignette')) {
+      const vg = document.createElement('div');
+      vg.id = 'pf-vignette';
+      pf.insertBefore(vg, el.nextSibling);
+    }
+    // 封面背后的彩色光环（§32.4）：插在封面列最前面，靠负 margin 居中，
+    // transform 留给 rotate —— 所以居中不能用 translate。
+    if (!document.getElementById('pf-halo')) {
+      const col = pf.querySelector('.pf-cover-col');
+      if (col) {
+        const halo = document.createElement('div');
+        halo.id = 'pf-halo';
+        col.insertBefore(halo, col.firstChild);
+      }
+    }
     const sync = function () {
       const img = pf.querySelector('#pf-cover img');
       const src = (img && (img.getAttribute('src') || img.currentSrc)) || '';
       if (!src || el.getAttribute('data-src') === src) return;
+      const first = !el.getAttribute('data-src');
       el.setAttribute('data-src', src);
       el.style.backgroundImage = 'url("' + src + '")';
+      if (first) return;              // 第一次是初始化，不要播入场
+      fadeAmbient(el);
+      playSwapIn(img);
     };
     sync();
     const host = pf.querySelector('#pf-cover');
