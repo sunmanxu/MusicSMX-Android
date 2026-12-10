@@ -705,7 +705,7 @@
   const AUDIO_RE = /\.(mp3|flac|wav|ogg|oga|opus|m4a|aac|mp4|webm|aif|aiff)$/i;
 
   const mb = {
-    version: '1.0.33-android',
+    version: '1.0.34-android',
 
     // ---- 曲库 ----
     pickFolders: function () {
@@ -2482,6 +2482,8 @@
     // 浮层弹窗可拖动、关闭即复位（1.0.33）
     installPanelDrag();
     [400, 1200, 2600, 4500].forEach(function (ms) { setTimeout(installPanelDrag, ms); });
+    // 海报封面自动预缓存（1.0.34）：等曲库扫完、缩略图泵跑顺了再开始，别抢首屏
+    setTimeout(warmStart, 12000);
   }
 
   // ---------------- 1.0.30：设置里的「缓存位置」 ----------------
@@ -2557,6 +2559,14 @@
           '</div>' +
           '<div class="mb-cache-path" id="mb-cache-path-thumb">读取中…</div>' +
         '</div>' +
+        '<div class="mb-cache-item">' +
+          '<div class="mb-cache-head">' +
+            '<span class="mb-cache-name">海报封面预缓存</span>' +
+            '<span class="mb-cache-size" id="mb-warm-progress">—</span>' +
+            '<button class="btn small ghost" id="mb-warm-btn">暂停</button>' +
+          '</div>' +
+          '<div class="mb-cache-path" id="mb-warm-tip">后台把每首歌的封面原图存到本地</div>' +
+        '</div>' +
         '<div class="mb-cache-actions">' +
           '<button class="btn small ghost" data-mb-clear="cover">清空封面歌词</button>' +
           '<button class="btn small ghost" data-mb-clear="thumb">清空缩略图</button>' +
@@ -2617,6 +2627,23 @@
         });
       });
 
+      // 海报封面预缓存开关（1.0.34）
+      const warmBtn = box.querySelector('#mb-warm-btn');
+      if (warmBtn) {
+        warmBtn.addEventListener('click', function (ev) {
+          ev.stopPropagation();
+          const wasOn = warmEnabled();
+          try {
+            S.settings.autoWarmCover = !wasOn;
+            if (typeof saveConfig === 'function') saveConfig();
+          } catch (e) {}
+          if (wasOn) { warmStop(); toastBox('已关闭：海报封面不再自动缓存'); }
+          else { WARM.stop = false; warmStart(); toastBox('已开启：后台开始缓存海报封面'); }
+          setTimeout(warmUpdateUI, 120);
+        });
+      }
+      warmUpdateUI();
+
       // 面板每次打开都重新统计（清缓存、抓新封面后数字会变）
       const modal = document.getElementById('settings-modal');
       if (modal) {
@@ -2645,7 +2672,117 @@
           const el = document.getElementById(id);
           if (el) el.title = el.textContent;
         });
+        warmUpdateUI();
       }).catch(function () {});
+    } catch (e) {}
+  }
+
+  // ---------------- 1.0.34：海报封面自动预缓存 ----------------
+  // 用户原话：「请自动缓存海报页面的高清海报 而不是每次点击处才会加载」。
+  // 之前每切一首歌，全屏海报的大封面都是**当场**去联网抓（fetchAndApplyCover → mb.fetchCover），
+  // 网络慢就先白一片、或者显示兜底音符。这里改成后台按顺序把曲库里还没有本地封面的歌
+  // 一路抓下来，存成 `<歌手 - 歌名>.jpg`（跟桌面版同一套命名，原图字节直存、不压缩），
+  // 存完 mb.saveCover 会把 key 登记进 S.localCoverFiles；以后切歌走本地分支，读文件即出图。
+  //
+  // 节流与自我保护：一次只跑一首，播放中 700ms、暂停时 260ms 间隔；失败的在本次进程内
+  // 拉黑不再重试（死链别无限打）；关掉开关立即停；曲库没加载完就等着。
+  const WARM = {
+    queue: [], running: false, stop: false,
+    total: 0, done: 0, ok: 0, fail: 0,
+    failSet: new Set(), timer: null
+  };
+  try {
+    window.__mbWarmState = function () {
+      return { on: warmEnabled(), running: WARM.running, total: WARM.total, done: WARM.done, ok: WARM.ok, fail: WARM.fail, left: WARM.queue.length };
+    };
+  } catch (e) {}
+
+  function warmEnabled() {
+    try { return !(S && S.settings && S.settings.autoWarmCover === false); } catch (e) { return true; }
+  }
+
+  function warmQueue() {
+    const out = [];
+    let tracks = [];
+    try { tracks = (S && S.tracks) || []; } catch (e) {}
+    for (let i = 0; i < tracks.length; i++) {
+      const t = tracks[i];
+      if (!t || !t.path || t.isPlaceholder) continue;
+      if (!t.title) continue;
+      const key = cacheKeyOf(t.artist, t.title);
+      if (S.localCoverFiles && S.localCoverFiles.has(key)) continue;   // 已经有本地封面
+      if (WARM.failSet.has(key)) continue;                             // 本轮拉黑过
+      out.push(t);
+    }
+    return out;
+  }
+
+  function warmStart() {
+    if (!warmEnabled() || WARM.running) return;
+    let n = 0;
+    try { n = (S && S.tracks) ? S.tracks.length : 0; } catch (e) {}
+    if (!n) { WARM.timer = setTimeout(warmStart, 6000); return; }   // 曲库还没扫完
+    WARM.queue = warmQueue();
+    WARM.total = WARM.queue.length;
+    WARM.done = 0; WARM.ok = 0; WARM.fail = 0;
+    warmUpdateUI();
+    if (!WARM.queue.length) return;
+    WARM.running = true; WARM.stop = false;
+    warmStep();
+  }
+
+  function warmStop() {
+    WARM.stop = true;
+    WARM.running = false;
+    if (WARM.timer) { clearTimeout(WARM.timer); WARM.timer = null; }
+    warmUpdateUI();
+  }
+
+  function warmStep() {
+    if (WARM.stop || !WARM.running) { WARM.running = false; warmUpdateUI(); return; }
+    if (!warmEnabled()) { WARM.running = false; warmUpdateUI(); return; }
+    const t = WARM.queue.shift();
+    if (!t) { WARM.running = false; warmUpdateUI(); return; }
+    const artist = t.artist || '', title = t.title || '';
+    const key = cacheKeyOf(artist, title);
+    let p;
+    try { p = mb.fetchCover(artist, title); } catch (e) { p = Promise.reject(e); }
+    p.then(function (r) {
+      if (!r || !r.ok || !r.dataUrl) throw new Error('no cover');
+      const saveDir = (S && S.settings && S.settings.cachePath) || '';
+      return mb.saveCover(r.dataUrl, saveDir, artist, title);
+    }).then(function () {
+      WARM.ok++;
+    }).catch(function () {
+      WARM.fail++;
+      WARM.failSet.add(key);
+    }).then(function () {
+      WARM.done++;
+      const gap = (S && S.playing) ? 700 : 260;
+      WARM.timer = setTimeout(warmStep, gap);
+      if (WARM.done % 5 === 0 || !WARM.queue.length) warmUpdateUI();
+    });
+  }
+
+  function warmUpdateUI() {
+    try {
+      const p = document.getElementById('mb-warm-progress');
+      const tip = document.getElementById('mb-warm-tip');
+      const btn = document.getElementById('mb-warm-btn');
+      const on = warmEnabled();
+      if (btn) btn.textContent = on ? '暂停' : '开启';
+      if (p) {
+        const left = WARM.queue.length;
+        if (!on) p.textContent = '已关闭';
+        else if (!left) p.textContent = '已全部缓存';
+        else p.textContent = (WARM.running ? '缓存中 · 剩 ' : '已暂停 · 剩 ') + left + ' 首';
+      }
+      if (tip) {
+        if (!on) tip.textContent = '关闭后不再自动下载封面，海报页仍会在点开时临时联网抓';
+        else if (!WARM.queue.length && !WARM.running) tip.textContent = '曲库里每首歌的封面都已存在本地，点开海报页直接出图';
+        else if (WARM.running) tip.textContent = '后台把封面原图存到本地，「缓存位置」里的封面数量会一直涨';
+        else tip.textContent = '已暂停，点右侧按钮继续';
+      }
     } catch (e) {}
   }
 
@@ -2962,8 +3099,8 @@
         if (af) {
           const t = af.querySelector('.batch-title');
           const d = af.querySelector('.batch-desc');
-          if (t) t.textContent = '自动修复 + 缓存封面歌词';
-          if (d) d.textContent = '联网校验/修复歌曲信息，修完接着把专辑封面和歌词缓存到本地（已缓存的自动跳过）';
+          if (t) t.textContent = '修复并缓存';
+          if (d) d.textContent = '先联网改正歌曲信息，再把封面和歌词存到本地';
         }
       }
       // ② 确认弹窗钩子：记住「自动修复」到底点没点确定；「批量下载」的确认直接放过

@@ -63,43 +63,15 @@
           <div class="batch-item" data-action="auto-fix">
             <svg width="14" height="14" viewBox="0 0 24 24" fill="none"><path d="M12 2v4M12 18v4M4.93 4.93l2.83 2.83M16.24 16.24l2.83 2.83M2 12h4M18 12h4M4.93 19.07l2.83-2.83M16.24 7.76l2.83-2.83" stroke="currentColor" stroke-width="2" stroke-linecap="round"/><path d="M9 12l2 2 4-4" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/></svg>
             <div>
-              <div class="batch-title">自动修复</div>
-              <div class="batch-desc">联网校验并修复所有歌曲的标题、歌手、专辑</div>
+              <div class="batch-title">修复歌曲信息</div>
+              <div class="batch-desc">联网核对标题、歌手、专辑，认错的自动改正</div>
             </div>
           </div>
           <div class="batch-item" data-action="batch-download">
             <svg width="14" height="14" viewBox="0 0 24 24" fill="none"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/><polyline points="7 10 12 15 17 10" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/><line x1="12" y1="15" x2="12" y2="3" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/></svg>
             <div>
-              <div class="batch-title">批量下载</div>
-              <div class="batch-desc">一键下载所有歌曲的专辑封面和歌词（已下载自动跳过）</div>
-            </div>
-          </div>
-          <div class="batch-item" data-action="batch-mp3">
-            <svg width="14" height="14" viewBox="0 0 24 24" fill="none"><path d="M9 18V5l12-2v13" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/><circle cx="6" cy="18" r="3" stroke="currentColor" stroke-width="2"/><circle cx="18" cy="16" r="3" stroke="currentColor" stroke-width="2"/></svg>
-            <div>
-              <div class="batch-title">批量转格式</div>
-              <div class="batch-desc">将歌曲批量转换为MP3/FLAC/WAV/AAC/M4A/OGG格式，可选输出路径</div>
-            </div>
-          </div>
-          <div class="batch-item" data-action="export-missing">
-            <svg width="14" height="14" viewBox="0 0 24 24" fill="none"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/><polyline points="7 10 12 15 17 10" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/><line x1="12" y1="15" x2="12" y2="3" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/></svg>
-            <div>
-              <div class="batch-title">导出缺失歌曲名单</div>
-              <div class="batch-desc">导出当前列表中本地缺失的歌曲（占位）为txt文件</div>
-            </div>
-          </div>
-          <div class="batch-item" data-action="check-dupes">
-            <svg width="14" height="14" viewBox="0 0 24 24" fill="none"><rect x="8" y="8" width="13" height="13" rx="2" stroke="currentColor" stroke-width="2"/><path d="M16 8V6a2 2 0 0 0-2-2H6a2 2 0 0 0-2 2v8a2 2 0 0 0 2 2h2" stroke="currentColor" stroke-width="2" stroke-linecap="round"/></svg>
-            <div>
-              <div class="batch-title">检查重复歌曲</div>
-              <div class="batch-desc">按「同名同歌手 + 时长」与「文件内容完全相同」两种方式查重，可批量删除</div>
-            </div>
-          </div>
-          <div class="batch-item" data-action="merge-libraries">
-            <svg width="14" height="14" viewBox="0 0 24 24" fill="none"><path d="M3 7a2 2 0 0 1 2-2h4l2 2h6a2 2 0 0 1 2 2v1" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/><path d="M3 9h18v9a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V9z" stroke="currentColor" stroke-width="2" stroke-linejoin="round"/><path d="M12 18v-5m0 0l-2 2m2-2l2 2" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/></svg>
-            <div>
-              <div class="batch-title">音乐库合并</div>
-              <div class="batch-desc">把两个音乐文件夹合并为一个：重叠歌曲自动选优保留（信息全/更新的），互补信息合并</div>
+              <div class="batch-title">缓存封面歌词</div>
+              <div class="batch-desc">把每首歌的封面和歌词存到本地，已有的自动跳过</div>
             </div>
           </div>
         </div>
@@ -418,7 +390,7 @@
 <!-- 设置面板 -->
 <div id="settings-modal" class="theme-popover settings-pop" hidden>
   <div class="theme-popover-head settings-pop-head">
-    <span>设置 <small id="mb-ver-chip" style="font-size:11px;font-weight:400;opacity:.65;margin-left:8px;">安卓HD 1.0.33</small></span>
+    <span>设置 <small id="mb-ver-chip" style="font-size:11px;font-weight:400;opacity:.65;margin-left:8px;">安卓HD 1.0.34</small></span>
     <button class="modal-close" data-close="settings">×</button>
   </div>
   <div class="settings-pop-body">
