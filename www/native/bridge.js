@@ -705,7 +705,7 @@
   const AUDIO_RE = /\.(mp3|flac|wav|ogg|oga|opus|m4a|aac|mp4|webm|aif|aiff)$/i;
 
   const mb = {
-    version: '1.0.35-android',
+    version: '1.0.36-android',
 
     // ---- 曲库 ----
     pickFolders: function () {
@@ -2389,9 +2389,13 @@
       shade.id = 'pf-shade';
       pf.insertBefore(shade, pf.firstChild);
     }
-    // z-index 必须压在所有内容之上（.pf-top/.pf-bottom 3、#pf-immo-ctl 4）
+    // 第十五版二次修正：**不做满遮**。第一版盖到全不透明再撤，被用户判为
+    // "整屏刷的一下"，比原来的卡顿更抢眼。既然 GPU 那头的重绘已经靠
+    // "不淡内容层 + 关多余动画 + 层提升"解决了，这块遮板就只剩一个用处：
+    // 把封面从 196 跳成 1400 高的那一下压一压。所以只压到 0.55、进 55ms、出 140ms，
+    // 变成"轻轻一暗"，不再是一次黑屏。
     shade.style.cssText = 'position:absolute;inset:0;z-index:9;pointer-events:none;' +
-      'background:#12141a;opacity:0;';
+      'background:#0a0c10;opacity:0;';
     const finish = function () {
       shade.style.transition = '';
       shade.style.opacity = '0';
@@ -2403,22 +2407,22 @@
         requestAnimationFrame(function () { next(); });
       }
     };
-    shade.style.transition = 'opacity 90ms linear';
-    shade.style.opacity = '1';
+    shade.style.transition = 'opacity 55ms cubic-bezier(0.3, 0, 0.4, 1)';
+    shade.style.opacity = '0.55';
     setTimeout(function () {
       run();
-      // 强制同步回流，让新布局在"全遮"的这一帧里就位
+      // 强制同步回流，让新布局在遮着的这一帧里就位
       void pf.offsetHeight;
       // 再白等两帧：第一帧把新布局光栅化出来，第二帧确认它已经上屏，
       // 然后才让遮板开始淡出 —— 否则重绘会跟淡出撞在一起，就是那一下"顿"。
       requestAnimationFrame(function () {
         requestAnimationFrame(function () {
-          shade.style.transition = 'opacity 230ms cubic-bezier(0, 0, 0.2, 1)';
+          shade.style.transition = 'opacity 140ms cubic-bezier(0.2, 0, 0.3, 1)';
           shade.style.opacity = '0';
-          setTimeout(finish, 250);
+          setTimeout(finish, 160);
         });
       });
-    }, 95);
+    }, 60);
   }
 
   function flipCover(pf, run) {
