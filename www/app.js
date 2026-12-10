@@ -5938,6 +5938,10 @@ function pfSleep() {
   if (!el || !pf.open) return;
   el.classList.add('idle');
   document.body.classList.add('pf-idle');
+  // 1.0.35：静置 5 秒不只是"淡出操作层"，而是直接切成左下角那颗按钮的沉浸全屏
+  // —— 封面拉大、歌词区撑满、连系统状态栏一起收起。两套效果共用 bridge 里的 pf-immo，
+  // 这里只负责按时间叫醒/收回，具体怎么藏怎么放大都在 android.css 的 pf-immo 里。
+  try { if (window.__mbImmersive) window.__mbImmersive.enter(); } catch (e) {}
 }
 
 function pfWake() {
@@ -5945,6 +5949,8 @@ function pfWake() {
   if (!el || !pf.open) return;
   el.classList.remove('idle');
   document.body.classList.remove('pf-idle');
+  // 自动进的全屏，一碰就收回来；用户自己点开的那个不动
+  try { if (window.__mbImmersive) window.__mbImmersive.leave(); } catch (e) {}
   clearTimeout(pfIdleTimer);
   pfIdleTimer = setTimeout(pfSleep, PF_IDLE_MS);
 }

@@ -1757,7 +1757,37 @@ idle 时显式写 `opacity: 0 !important` / `pointer-events: none !important`（
 `adb input tap 600 1600`（屏幕中部空白）→ 0.9s 内 idle 移除、三者 opacity 回 1、
 `paused:false` 且 `currentTime` 继续走（**没有误触暂停**）✅；再静置 6s 又回到 idle ✅。
 
-### 三、其它
+### 三、静置沉浸直接复用左下角那颗全屏按钮（不再另做一套）
+
+用户补充要求：5 秒无操作后的效果要和左下角那颗全屏键**一模一样**——海报放大、歌词范围增加、
+连系统状态栏一起收起。所以没再写一套 CSS，而是让 `pfSleep()` 直接调 bridge 暴露的
+`window.__mbImmersive.enter()`，走的就是 `setImmersive()` 那条老路：
+
+- `#player-full` 加 `pf-immo` → `android.css` 里原有的那股规则接管：顶栏/歌名/进度/播放控制/
+  右侧栏/歌词工具栏全部 `display:none`，`pf-body` 铺满，封面 `clamp(260px,58vh,640px)`，
+  歌词区 `height: clamp(320px,86vh,1100px)`、字号同步放大；
+- 同时 `nativeCall('setImmersiveBars', { on: true })` 把系统状态栏也收起来（跟手点按钮完全同一条原生调用）。
+
+**归属问题**（不处理就会互相打架）：加了个 `immoAuto` 标记区分「这次全屏是谁开的」——
+自动开的，一碰屏幕就跟着 `pfWake()` 一起收回；用户自己点按钮开的，静置计时到了也照样留着，
+唤醒只把 `idle` 摘掉。实测：手动开全屏 → 静置 7s → 点屏幕，class 从
+`player-full playing pf-immo idle` 变回 `player-full playing pf-immo`（全屏还在）✅。
+
+顺带补了两处 CSS：`#player-full.pf-immo .pf-bottom`（含 `.idle` 分支）强制
+`opacity: 1 / pointer-events: auto`——否则沉浸态一静置，`.pf-bottom` 整棵子树被
+`opacity: 0` 带走，那颗"退出全屏"的小按钮也跟着看不见，手动全屏的人会找不到出口。
+
+**实测（小米平板 6S Pro 横屏 1219×813）**：
+
+| 步骤 | 观测 |
+| --- | --- |
+| 进页面 0.9s | `class="player-full"`，封面列宽 **386px** |
+| 静置 7s | `class="player-full playing idle pf-immo"`，封面列 **471px**、歌词区高 **699px**、`.pf-center` `display:none`、**截图里系统状态栏已消失** ✅ |
+| 播放中静置 | `t` 从 3 走到 10，`paused:false` 全程不停 ✅ |
+| 单点空白 | 0.9s 内回到 `class="player-full playing"`，`paused:false`、`t` 继续 +1（**没有误触暂停**）✅ |
+| 手动按钮 | 开→关都正常（进沉浸后按钮从 `[134,1925]` 挪到 `[103,1961]`，这是原有布局，不是这版改的） |
+
+### 四、其它
 
 - 34 步自检全过（含新增的「均衡器 → 打开 / 关闭」两步）。
 - 版本三处同步：`build.gradle` versionCode **36** / versionName **1.0.35**、

@@ -1150,6 +1150,8 @@ textarea {
 }
 #player-full.pf-immo .pf-controls { column-gap: 0; }
 /* 沉浸态别被"静止 3 秒自动淡出"顺手藏掉退出按钮 */
+#player-full.pf-immo .pf-bottom,
+#player-full.pf-immo.idle .pf-bottom,
 #player-full.pf-immo .pf-side-left,
 #player-full.pf-immo.idle .pf-side-left {
   opacity: 1 !important;
