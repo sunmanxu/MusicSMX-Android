@@ -30,6 +30,16 @@ public class MediaServer {
 
     private static final String TAG = "MediaServer";
 
+    /**
+     * 跨源头（1.0.35）。页面在 http://localhost（Capacitor 的 WebView 服务器），
+     * 音频在 127.0.0.1:随机端口 —— 不放这些头的话渲染层把 <audio> 接进 Web Audio
+     * 均衡器时会被判成 tainted，Chromium 会把 MediaElementSource 的输出静音，
+     * 表现就是「一开均衡器就没声」（1.0.6 当初就是因为这个把 EQ 整个下线的）。
+     */
+    private static final String CORS_HEADERS =
+        "Access-Control-Allow-Origin: *\r\n" +
+        "Access-Control-Expose-Headers: Content-Range, Content-Length, Accept-Ranges\r\n";
+
     private final Context ctx;
     private final SafLib saf;
     private final String token;
@@ -125,6 +135,22 @@ public class MediaServer {
                 respond(out, 403, "text/plain", null, "forbidden".getBytes("UTF-8"), null);
                 return;
             }
+            // 1.0.35：预检。页面在 http://localhost（Capacitor），音频走 127.0.0.1:<随机端口>，
+            // 属于跨源；只有带上 Access-Control-Allow-Origin，渲染层把 <audio> 接进 Web Audio
+            // 均衡器时才不会被判成 tainted（tainted 的 MediaElementSource 会被 Chromium 直接静音）。
+            if (method.equals("OPTIONS")) {
+                StringBuilder ob = new StringBuilder();
+                ob.append("HTTP/1.1 204 No Content\r\n");
+                ob.append("Access-Control-Allow-Origin: *\r\n");
+                ob.append("Access-Control-Allow-Methods: GET, HEAD, OPTIONS\r\n");
+                ob.append("Access-Control-Allow-Headers: Range, Accept, Origin, Content-Type\r\n");
+                ob.append("Access-Control-Max-Age: 86400\r\n");
+                ob.append("Content-Length: 0\r\n");
+                ob.append("Connection: close\r\n\r\n");
+                out.write(ob.toString().getBytes("UTF-8"));
+                out.flush();
+                return;
+            }
             // URL 里的路径是 base64url(虚拟路径)，由桥自己解回 SAF 文档
             String trackPath;
             try {
@@ -174,6 +200,7 @@ public class MediaServer {
                     sb.append("Content-Type: ").append(mime).append("\r\n");
                     sb.append("Content-Length: ").append(size < 0 ? 0 : size).append("\r\n");
                     sb.append("Accept-Ranges: bytes\r\n");
+                    sb.append(CORS_HEADERS);
                     sb.append("Connection: close\r\n\r\n");
                     out.write(sb.toString().getBytes("UTF-8"));
                     out.flush();
@@ -187,6 +214,7 @@ public class MediaServer {
                 sb.append("Content-Length: ").append(len).append("\r\n");
                 sb.append("Accept-Ranges: bytes\r\n");
                 if (partial) sb.append("Content-Range: bytes ").append(start).append("-").append(end).append("/").append(size).append("\r\n");
+                sb.append(CORS_HEADERS);
                 sb.append("Cache-Control: no-store\r\n");
                 sb.append("Connection: close\r\n\r\n");
                 out.write(sb.toString().getBytes("UTF-8"));
@@ -231,6 +259,7 @@ public class MediaServer {
         sb.append("HTTP/1.1 ").append(code).append(" ").append(msg == null ? "OK" : msg).append("\r\n");
         sb.append("Content-Type: ").append(mime).append("\r\n");
         sb.append("Content-Length: ").append(body == null ? 0 : body.length).append("\r\n");
+        sb.append(CORS_HEADERS);
         sb.append("Connection: close\r\n\r\n");
         out.write(sb.toString().getBytes("UTF-8"));
         if (body != null) out.write(body);

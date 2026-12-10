@@ -125,17 +125,22 @@ textarea {
   display: none !important;
 }
 
-/* 8) 播放详情页（专辑封面那页）：不要在触屏上做「静止 3.2 秒淡出操作层」的沉浸效果。
-     桌面版靠 mousemove 唤醒，手机上手一停就找不到按钮，用户要求常显。
-     同时把歌词工具栏（原文/翻译/音译）从「悬停才出现」改成常显。 */
+/* 8) 播放详情页（专辑封面那页）的沉浸模式。
+     1.0.35 起按用户要求改口径：进页面静置 5 秒淡出顶栏/底栏/歌词工具栏，单击任意处唤回。
+     这段原本是「触屏上别淡出，用户嫌手一停就找不到按钮」，用 opacity:1!important
+     一刀把泳浸压死了（1.0.34 及以前等于没有沉浸效果）；现在反过来，
+     只用 !important 保证 idle 时**确实**能淡下去（桌面版 style.css 里的同名规则没有
+     !important，会被这里盖住，所以必须显式写 0）。 */
 #player-full.idle .pf-top,
 #player-full.idle .pf-bottom,
-#player-full.idle .pf-spacing-panel,
+#player-full.idle .pf-spacing-panel {
+  opacity: 0 !important;
+  pointer-events: none !important;
+}
 #player-full.idle .pf-lyrics-toolbar {
-  opacity: 1 !important;
-  transform: none !important;
-  visibility: visible !important;
-  pointer-events: auto !important;
+  opacity: 0 !important;
+  visibility: hidden !important;
+  pointer-events: none !important;
 }
 #player-full.idle {
   cursor: auto;
@@ -1389,4 +1394,14 @@ textarea {
 #player-full.idle .pf-lyrics-toolbar {
   position: relative;
   z-index: 4;
+}
+
+/* 30) 1.0.35 沉浸态收口：idle 时顶/底栏已经 opacity:0，但上面 §29 给它们的子元素
+   留了 pointer-events:auto（怕返回键点不到），不收回来的话「第一下点击」会打到
+   看不见的按钮上（比如误触播放/暂停），而不是单纯唤醒。这里把子元素也一并关掉，
+   让整页在 idle 时只有一个「点哪里都是唤醒」的行为。 */
+#player-full.idle .pf-top > *,
+#player-full.idle .pf-bottom > *,
+#player-full.idle .pf-lyrics-toolbar > * {
+  pointer-events: none !important;
 }

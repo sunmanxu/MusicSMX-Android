@@ -5927,9 +5927,11 @@ function flashLyricTools() {
   pfToolsTimer = setTimeout(() => wrap.classList.remove('show-tools'), 2500);
 }
 
-// ---------- 沉浸模式（网易云式：鼠标静止 3.2 秒后操作层淡出） ----------
+// ---------- 沉浸模式（网易云式：5 秒无操作后操作层淡出，单击任意处唤醒） ----------
+// 1.0.35：桌面版原本是 3.2 秒，安卓版按用户要求放宽到 5 秒 —— 平板上 3 秒太急，
+// 常常刚想点按钮界面就淡下去了。
 let pfIdleTimer = 0;
-const PF_IDLE_MS = 3200;
+const PF_IDLE_MS = 5000;
 
 function pfSleep() {
   const el = $('player-full');

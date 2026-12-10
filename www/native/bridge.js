@@ -705,7 +705,7 @@
   const AUDIO_RE = /\.(mp3|flac|wav|ogg|oga|opus|m4a|aac|mp4|webm|aif|aiff)$/i;
 
   const mb = {
-    version: '1.0.34-android',
+    version: '1.0.35-android',
 
     // ---- 曲库 ----
     pickFolders: function () {
@@ -1534,16 +1534,17 @@
   }
 
   /**
-   * 均衡器静音兜底（安卓版已无 EQ 界面，但老配置可能还留着「已启用」）。
-   * 只要 eq.on 或 eq.chainOn 为真，<audio> 的音频就永久走 AudioContext；
-   * WebView 里 AudioContext 常常停在 suspended，于是「在播但没声」。这里：
-   *   ① 强制把 EQ 关成平坦（增益全 0、预增益 1、preset=flat）；
-   *   ② 已经搭起来的音频图不拆（拆了反而更没声），改为在首次触摸时 ctx.resume()。
+   * 均衡器静音兜底。
+   * 1.0.6 时这里是「强制把 EQ 关掉」——因为本地音频是跨源流，接进 Web Audio 会被判 tainted，
+   * Chromium 把输出直接静音，表现就是「在播但没声」。
+   * 1.0.35 起 MediaServer 回了 CORS 头、渲染层给 <audio> 标了 crossOrigin=anonymous，
+   * 链路是干净的，正常启用不会再静音，所以**不再强制关闭**。
+   * 这里只保留一条兜底：AudioContext 被系统挂起时，等用户第一次碰屏幕再 resume
+   *（Web Audio 需要手势才能起跑）。
    */
   function guardEqSilence() {
     try {
       if (typeof eq === 'undefined' || !eq) return;
-      // 有上下文但没跑：等到用户第一次碰屏幕时恢复（Web Audio 需要手势）
       try {
         if (eq.ctx && eq.ctx.state !== 'running' && !guardEqSilence._hooked) {
           guardEqSilence._hooked = true;
@@ -1552,24 +1553,6 @@
           document.addEventListener('pointerdown', resume, { once: true });
         }
       } catch (e) {}
-      if (!eq.on && !eq.chainOn) return;
-      // 1) 内存里关掉
-      eq.on = false;
-      eq.preampDb = 0;
-      eq.preset = 'flat';
-      if (Array.isArray(eq.gains)) for (let i = 0; i < eq.gains.length; i++) eq.gains[i] = 0;
-      if (eq.chainOn && typeof applyEqToGraph === 'function') {
-        try { applyEqToGraph(false); } catch (e) {}
-      }
-      // 2) 配置里也关掉，免得下次启动又搭一遍
-      try {
-        if (typeof S !== 'undefined' && S.settings) {
-          S.settings.eq = { on: false, preamp: 0, preset: 'flat', gains: eq.gains ? eq.gains.slice() : [] };
-          if (typeof saveConfig === 'function') saveConfig();
-        }
-      } catch (e) {}
-      console.log('[mb] eq guard: 均衡器已强制关闭（旧版残留会静音）');
-      try { toastBox('已关闭均衡器（旧版本残留会导致无声）'); } catch (e) {}
     } catch (e) {}
   }
 
@@ -2484,6 +2467,11 @@
     [400, 1200, 2600, 4500].forEach(function (ms) { setTimeout(installPanelDrag, ms); });
     // 海报封面自动预缓存（1.0.34）：等曲库扫完、缩略图泵跑顺了再开始，别抢首屏
     setTimeout(warmStart, 12000);
+    // 均衡器重新上线（1.0.35）：本地音频流开 CORS，否则接进 Web Audio 会被静音
+    installAudioCors();
+    [300, 1200, 3000].forEach(function (ms) { setTimeout(installAudioCors, ms); });
+    installEqEntry();
+    [400, 1200, 2600, 4500].forEach(function (ms) { setTimeout(installEqEntry, ms); });
   }
 
   // ---------------- 1.0.30：设置里的「缓存位置」 ----------------
@@ -2674,6 +2662,68 @@
         });
         warmUpdateUI();
       }).catch(function () {});
+    } catch (e) {}
+  }
+
+  // ---------------- 1.0.35：均衡器重新上线 + 沉浸模式 ----------------
+  // EQ 在 1.0.6 被整个下线过，原因是「一开就没声」：本地音频走 127.0.0.1 的回环服务，
+  // 页面却在 localhost，属于跨源；<audio> 被 createMediaElementSource 接进 Web Audio 之后，
+  // 跨源流会被判 tainted，Chromium 直接把 MediaElementSource 的输出静音。
+  // 现在 MediaServer 会回 Access-Control-Allow-Origin，这里只要在每次设置 src 之前
+  // 把 crossOrigin 标成 anonymous，整条链就是干净的了（analyser 能读到波形、声音也还在）。
+  function installAudioCors() {
+    try {
+      const el = (typeof audio !== 'undefined' && audio) ? audio : document.querySelector('audio');
+      if (!el || el.__mbCorsHooked) return;
+      const desc = Object.getOwnPropertyDescriptor(HTMLMediaElement.prototype, 'src');
+      if (!desc || !desc.get || !desc.set) return;
+      Object.defineProperty(el, 'src', {
+        configurable: true,
+        enumerable: true,
+        get: function () { return desc.get.call(this); },
+        set: function (v) {
+          try {
+            const s = String(v == null ? '' : v);
+            // 注意顺序：bridge 早就把 HTMLMediaElement.prototype.src 换成「file:/// → 127.0.0.1」的
+            // 转换器了，所以这里拿到的是**转换前**的 file:/// 路径，两种形式都要认。
+            // 只给本地流开 CORS：外链电台那边不一定回 CORS 头，乱加反而会放不出来。
+            const isLocal = s.indexOf('file:///') === 0 ||
+              /^https?:\/\/(127\.0\.0\.1|localhost):\d+\//.test(s);
+            this.crossOrigin = isLocal ? 'anonymous' : null;
+          } catch (e) {}
+          desc.set.call(this, v);
+        }
+      });
+      el.__mbCorsHooked = true;
+    } catch (e) { console.warn('[mb] installAudioCors', e); }
+  }
+
+  // 工具菜单里的「均衡器」入口（1.0.35 加回）。app.js 的 .batch-item 监听只认它自己那几个
+  // action，mb-eq 不匹配所以什么都不做；这里用捕获阶段抢先把面板打开并收起菜单。
+  function installEqEntry() {
+    try {
+      const menu = document.getElementById('batch-menu');
+      if (!menu) return;
+      menu.querySelectorAll('.batch-item[data-action="mb-eq"]').forEach(function (item) {
+        if (item.dataset.mbEqBound === '1') return;
+        item.dataset.mbEqBound = '1';
+        item.addEventListener('click', function (ev) {
+          ev.preventDefault();
+          ev.stopPropagation();
+          try {
+            menu.hidden = true;
+            if (typeof hideMenuOverlay === 'function') hideMenuOverlay();
+          } catch (e) {}
+          try {
+            // 必须走 app.js 的 openEqModal()，不能裸调 showModal：
+            // 它除了显示弹窗还要 buildEqBandsUI + ensureEqCtx + syncEqUI + drawEqCurve，
+            // 少了后面三步面板打开就是一片空白（滑条停在 0.0、曲线 canvas 一个像素都没画、
+            // 预设下拉显示的是 HTML 里的默认项而不是当前 eq.preset）。1.0.35 真机踩过。
+            if (typeof openEqModal === 'function') openEqModal();
+            else showModal('eq-modal');
+          } catch (e) { console.warn('[mb] open eq', e); }
+        }, true);
+      });
     } catch (e) {}
   }
 

@@ -1676,3 +1676,90 @@ rect 前后完全一致（`[889,72,330,653]` 纹丝不动）。要做拖动得�
 - 测试跑完已把用户设置还原（排序 `addedTime/-1`、行距 `1.0`、逐字 `true`、歌词偏移归零、
   预热开关恢复开启）
 - 版本角标 `安卓HD 1.0.34`，`mb.version = '1.0.34-android'`，versionCode 35
+
+## 1.0.35
+
+这一版两件事：① 把 1.0.6 下线的**均衡器**接回来（这次真的能用了）；
+② 海报页按用户口径做**沉浸模式**：静置 5 秒淡出操作层、单击任意处唤回。
+
+### 一、均衡器为什么以前一开就没声，这次怎么修好的
+
+1.0.6 直接把 `btn-eq` / `pf-eq` 两个入口 `display:none`，还写了 `guardEqSilence()` 强制关 EQ，
+根因是**跨源 + CORS-taint 静音**：
+
+- 本地音频走 `http://127.0.0.1:<随机端口>/a/<base64url(路径)>?k=<token>`（`MediaServer.java`，支持 Range）；
+- 页面本身在 `http://localhost`（Capacitor）—— 属于**跨源**；
+- `<audio>` 一旦被 `createMediaElementSource` 接进 Web Audio，跨源且没带 CORS 头的媒体会变成
+  **tainted**，Chromium 的处理是把 MediaElementSource 的输出**直接静音**（不是报错，监听器照样跑）。
+  实测证据：启用后 `eq.ctx.state='running'`，但在链尾挂 analyser 量到 `peak:0, rms:0`。
+
+这一版从两头补：
+
+1. **服务端**（`MediaServer.java`）：HEAD / GET / `respond()` 三处响应都加 `Access-Control-Allow-Origin: *`
+   和 `Access-Control-Expose-Headers: Content-Range, Content-Length, Accept-Ranges`；
+   token 校验通过后补一个 `OPTIONS` 预检分支（204 + Allow-Methods / Allow-Headers / Max-Age）。
+2. **客户端**（`bridge.js` 的 `installAudioCors()`）：用 `Object.defineProperty` 盖掉 `<audio>` 实例的
+   `src` setter，**在真正赋值之前**按地址给 `crossOrigin` 打标：本地流 → `anonymous`，外链 → `null`
+   （网络电台不一定回 CORS 头，乱加反而放不出来）。
+
+**踩到的坑（值得记）**：`bridge.js` 早就在 `HTMLMediaElement.prototype` 上重写过 `src`，
+职责是把 `file:///` 换成 `127.0.0.1` 的播放地址。所以实例 setter 里拿到的其实是**转换前**的
+`file:///` 路径，只按 `^https?://127.0.0.1` 判断会永远不命中 —— 表现是 `crossOrigin` 一直是 `null`、
+EQ 照样静音。改成两种形式都认（`file:///` 开头或本机回环）之后就对了。
+
+入口：工具菜单新增一项 **「均衡器」**，说明「十段频响 + 预设音效，调完即时生效并记住」；
+点它走的是 app.js 的 `openEqModal()`，**不能裸调 `showModal('eq-modal')`** —— 少了
+`buildEqBandsUI / ensureEqCtx / syncEqUI / drawEqCurve` 四步，面板打开就是一片空白
+（滑条全停 0.0、曲线 canvas 一个像素都没画、预设下拉显示 HTML 默认项）。这个也真机踩过。
+
+`guardEqSilence()` 改成不再强制关 EQ，只留「ctx 被系统挂起时首次触摸 resume」的兜底。
+
+**实测（小米平板 6S Pro，Adele《Send My Love》，音量 0.26）**：
+
+| 状态 | 观测 |
+| --- | --- |
+| 播放中 | `audio.crossOrigin = "anonymous"`、`readyState 4`、`paused false` ✅ |
+| 启用 EQ | `eq.on/chainOn = true`、`ctx.state = "running"` ✅ |
+| 链尾 analyser | `peak 0.242`、`rms 0.0134` —— **有真实音频输出**（1.0.6 时这里是 0）✅ |
+| 面板渲染 | canvas `1653×450`、非透明像素 48 592 个、预设下拉与 `eq.preset` 一致 ✅ |
+| 预设 flat → bass | `gains [6,5,4,2,0,0,0,0,0,0]`；25~90Hz 平均能量 186.5 → 209.6、700~1500Hz 100.6 → 117.1 ✅ |
+
+（预设那一行中频也涨了 16.5，是因为这段是人声+鼓的段落，8 次采样的自然波动就有这么大；
+方向对得上「低频抬得更多」，但别当精确频响曲线看。）
+
+### 二、海报页沉浸模式：5 秒淡出、单击唤回
+
+`app.js` 的 `PF_IDLE_MS` 从 3200 改成 **5000**，进页面（`openPlayerFull`）就先 `pfWake()` 计时，
+静置 5 秒 `pfSleep()` 给 `#player-full` 加 `idle`、给 `body` 加 `pf-idle`；
+`#player-full` 上监听 `mousemove / mousedown / wheel / touchstart`，触屏上**单点任意区域**即
+`pfWake()` 并重设计时。视觉过渡靠原有的 `transition: opacity .45s, transform .45s`，所以是渐变进出。
+
+**真正的拦路虎不在 app.js，在 `android.css` 第 8 节**：1.0.6 时代为了让「手一停按钮就消失」
+的抱怨消停，那里写了一条
+
+```css
+#player-full.idle .pf-top,
+#player-full.idle .pf-bottom,
+#player-full.idle .pf-spacing-panel,
+#player-full.idle .pf-lyrics-toolbar { opacity: 1 !important; ... }
+```
+
+`!important` 一刀把泳浸压死了 —— class 加得再对，computed opacity 也是 1。这版反过来用它：
+idle 时显式写 `opacity: 0 !important` / `pointer-events: none !important`（歌词工具栏再补
+`visibility: hidden`），因为桌面版 `style.css` 里的同名规则**没有** `!important`，必须在这里压。
+
+另外补一段收口（第 30 节）：§29 曾给 `.pf-top > *` 留了 `pointer-events: auto`（怕返回键点不到），
+沉浸态下不收回来的话「第一下点击」会打到看不见的播放键上。现在 idle 时子元素也 `none`，
+整页只剩「点哪里都是唤醒」一种行为。
+
+**实测**：进页面 0.8s `class="player-full playing"`、top/bottom/toolbar opacity 全 1；
+8s 后 `class="player-full playing idle"`、三者 opacity 全 0（截图只剩封面 + 标题 + 双列歌词）✅；
+`adb input tap 600 1600`（屏幕中部空白）→ 0.9s 内 idle 移除、三者 opacity 回 1、
+`paused:false` 且 `currentTime` 继续走（**没有误触暂停**）✅；再静置 6s 又回到 idle ✅。
+
+### 三、其它
+
+- 34 步自检全过（含新增的「均衡器 → 打开 / 关闭」两步）。
+- 版本三处同步：`build.gradle` versionCode **36** / versionName **1.0.35**、
+  `#mb-ver-chip` 文案 `安卓HD 1.0.35`、`bridge.js` 的 `version: '1.0.35-android'`。
+- 遗留未修：软键盘弹起时弹窗内按钮点击整体偏下约 193px（见 1.0.33 段），本版仍未动。
