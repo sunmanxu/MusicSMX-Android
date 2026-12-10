@@ -1267,3 +1267,52 @@ Capacitor 的插件方法是排队执行的 → 所有网络请求实际是**串
 
 **真机实测**：点 logo → `com.android.browser` 起来，地址栏是 `github.com/sunmanxu/MusicSMX-Android-HD`；
 版本角标 `安卓HD 1.0.28`。
+
+## 1.0.29（2026-12-10）
+
+**① 修「第一次导入曲库快扫完就闪退」**
+
+闪退不是玄学，是堆爆了。崩溃栈很干脆：
+
+```
+FATAL EXCEPTION: CapacitorPlugins
+java.lang.OutOfMemoryError: Failed to allocate a 301989896 byte allocation
+  with 100663296 free bytes and 151MB until OOM, growth limit 402653184
+  at org.json.JSONStringer.string
+  at com.getcapacitor.PluginResult.toString
+  at com.getcapacitor.MessageHandler.sendResponseMessage
+  at cn.sunmanxu.musicsmx.MusicBridgePlugin.scan(MusicBridgePlugin.java:471)
+```
+
+`<堆上限 384MB>`，而 `scan` 最后那一下 `call.resolve(全部曲目)` 要一次性序列化 **288MB** 的字符串。
+根子在这里：`trackFrom()` 把 `meta.cover`（内嵌封面的 base64 data URI，单张动辄 200~400KB）
+逐首塞进 track 对象，1509 首凑一起就是几百 MB。
+
+为什么偏偏「第一次」才崩：`tag-index.json` 里按「大小 + 修改时间」存了指纹，第二次起命中缓存、
+复用条目时 cover 本来就是空的（`tagsFor()` 早有这条注释），所以只有首扫会带图。
+也解释了「扫到快完成才崩」——`saveLibraryCache` 已经落盘成功（它是逐首深拷贝，峰值是单首级别），
+崩在紧接着的全量序列化那一步。曲库其实存下来了，重启就能看到 1509 首，正是这个原因。
+
+改法：`trackFrom()` 里 **一律不写内嵌封面**，`cover` 恒为 `null`。封面改走 `readThumb({path})`——
+原生按需读标签、缩成 96px 存盘再返回，只给可见行用（1.0.22 建的这条链路本来就干这个）。
+顺带在 resolve 前加一行日志，把曲库体积打进 logcat，以后再出 OOM 直接看数。
+
+**真机实测**（小米平板 6S Pro / HyperOS）：
+
+- 修复前：1509 首首扫 → `Failed to allocate 301989896 byte` → 闪退（12-10 03:14、13:50 两次，栈完全一致）
+- 修复后：全量重扫 1509 首 **1.0 秒**，`scan done: 1509 tracks, payload ~540 KB`，
+  JS 侧收到 542KB，堆前后都是 10MB，进程存活
+- 带 cover 字段的曲目 **0 首**；列表封面照常显示（走缩略图/联网链路，无退化）
+- 版本角标 `安卓HD 1.0.29`（versionCode 30）
+
+**② 装机坑记录（只影响开发机，不影响用户）**
+
+小米平板开着「USB安装」开关，`adb install` 仍报 `INSTALL_FAILED_USER_RESTRICTED: Install canceled by user`。
+绕过方式是不走 `adb install`，改用安装会话：
+
+```powershell
+adb push app-debug.apk /data/local/tmp/ms.apk
+adb shell "pm install-create -r -t -S <字节数>"
+adb shell "cat /data/local/tmp/ms.apk | pm install-write -S <字节数> <sessionId> base"
+adb shell "pm install-commit <sessionId>"
+```

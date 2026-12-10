@@ -468,6 +468,11 @@ public class MusicBridgePlugin extends Plugin {
         }
         persistTagIndex();
         saveLibraryCache(key, tracks);
+        // 1.0.29：整库一次性回给渲染层前先量一下体积，日后再有 OOM 能直接从 logcat 定位
+        try {
+            Log.i(TAG, "scan done: " + tracks.length() + " tracks, payload ~"
+                + (tracks.toString().length() / 1024) + " KB");
+        } catch (Throwable ignore) {}
         call.resolve(set(jo(), "tracks", tracks));
     }
 
@@ -522,7 +527,11 @@ public class MusicBridgePlugin extends Plugin {
         // 文件名形如「歌手 - 标题 - 专辑」时，第三段就是专辑，别写死"未知专辑"
         String alb = !meta.album.isEmpty() ? meta.album : (!guess[2].isEmpty() ? guess[2] : "未知专辑");
         t.put("album", alb);
-        if (meta.cover != null) t.put("cover", meta.cover); else t.put("cover", JSONObject.NULL);
+        // 内嵌封面绝对不跟着曲库一起回给渲染层（1.0.29）：单张 base64 动辄 200~400KB，
+        // 上千首在 call.resolve 时被聚合序列化成一个几百 MB 的字符串，必然 OOM 闪退
+        // （崩溃点：PluginResult.toString -> JSONObject.toString，堆上限 384MB）。
+        // 封面改走 readThumb({path})：原生按需读标签、缩成 96px 存盘再返回，只给可见行用。
+        t.put("cover", JSONObject.NULL);
         t.put("size", f.size);
         t.put("mtimeMs", f.mtime);
         return t;
