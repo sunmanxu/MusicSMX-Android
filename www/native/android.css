@@ -1646,7 +1646,19 @@ textarea {
      这样竖向空间才腾得出来；
    - 歌词区占上半屏、从顶部开始；
    - 歌名/歌手/专辑 + 播放键全部压到底部，歌名左边补一张小缩略图（大图已经进背景了）。 */
+/* 层提升（第十五版）：切换沉浸态时 .pf-body 要走 opacity 动画，封面图在竖屏沉浸下
+   还带 filter: blur()。不做提升的话，父级 opacity 动画会把带滤镜的子树 flatten 掉，
+   每一帧都得重新算一次全屏模糊 —— LoAF 抓到的 50~120ms 长帧全在这。 */
+#player-full.pf-immo .pf-body { will-change: opacity; }
+#player-full.pf-immo .pf-cover img { will-change: filter; }
+
 @media (orientation: portrait) {
+  /* 封面已经铺满整屏当背景了，ambient 那一层被完全盖住看不见；
+     而它是一张 inset -10% 的 64px 全屏模糊，还要跟 46s 的 drift 动画走 —— 纯白烧 GPU。 */
+  #player-full.pf-immo #pf-ambient { display: none; }
+  /* box-shadow 动画每帧都要重绘。.pf-cover 在竖屏沉浸下是整屏大小，
+     阴影本来全落在屏幕外，看不到，停掉。 */
+  #player-full.pf-immo .pf-cover { animation: none; }
   #player-full.pf-immo .pf-body {
     flex-direction: column;
     align-items: stretch;

@@ -2368,49 +2368,57 @@
   // 旧画面压暗 → 换布局 → 新画面亮回来，全过程只动 opacity，纯合成层、零重排。
   // 深色背景下这一下像"眨眼"，比任何一次跳帧都干净。
   function fadeThrough(pf, run) {
-    if (pf.__mbFading) { run(); return; }
+    // 第十五版：动画进行中又来一次切换，**排队**而不是硬切。
+    // 原来这里直接 run()，等于在淡入淡出跑到一半时把布局当场换掉 ——
+    // 用户说的"来回切换时画面奇怪地重构"就是这一下：没有淡场掩护，
+    // 封面从 196 直接跳成全屏、歌词从右栏跳成整屏，一帧之内面目全非。
+    if (pf.__mbFading) { pf.__mbPending = run; return; }
     pf.__mbFading = true;
     // 注意：**不能给 #player-full 本身降 opacity**。它平时的底色是半透明的
     // （rgba(18,20,26,.12)），一降不透明度就会透出底下的曲目列表，
     // 录帧抓到的是"列表和播放页叠成一张"（用户之前否掉的"溶镜"就是这个观感）。
-    // 正确做法：最底下一层不透明的"遮板"不参与淡化，只淡它上面的内容层。
+    //
+    // 第十五版的改法：不再去淡内容层（.pf-body 里带着整屏封面，一淡就要把
+    // 那张位图连同 blur 一起重新合成，实测每次切换必有一帧 50~120ms，全在 GPU 侧），
+    // 改成**一块纯色遮板盖上去**。遮板是单层纯色，opacity 动画成本可以忽略；
+    // 而布局切换、大图重绘这些重活全部发生在"遮板完全不透明"的那两帧里，看不见。
+    // 观感跟原来的"暗一下再亮回来"一致，只是这次真的暗得下去、也真的盖得住。
     let shade = document.getElementById('pf-shade');
     if (!shade) {
       shade = document.createElement('div');
       shade.id = 'pf-shade';
-      shade.style.cssText = 'position:absolute;inset:0;z-index:0;pointer-events:none;' +
-        'background:#12141a;opacity:0;';
       pf.insertBefore(shade, pf.firstChild);
     }
-    const layers = [
-      pf.querySelector('.pf-body'),
-      pf.querySelector('.pf-top'),
-      pf.querySelector('.pf-bottom'),
-      document.getElementById('pf-ambient')
-    ].filter(Boolean);
-    const set = function (op, dur, ease) {
-      shade.style.transition = 'opacity ' + dur + 'ms ' + ease;
-      shade.style.opacity = op;
-      layers.forEach(function (el) {
-        el.style.transition = 'opacity ' + dur + 'ms ' + ease;
-        el.style.opacity = op;
-      });
+    // z-index 必须压在所有内容之上（.pf-top/.pf-bottom 3、#pf-immo-ctl 4）
+    shade.style.cssText = 'position:absolute;inset:0;z-index:9;pointer-events:none;' +
+      'background:#12141a;opacity:0;';
+    const finish = function () {
+      shade.style.transition = '';
+      shade.style.opacity = '0';
+      pf.__mbFading = false;
+      if (pf.__mbPending) {
+        const next = pf.__mbPending;
+        pf.__mbPending = null;
+        // 下一帧再跑，避免在同一个样式计算里套娃
+        requestAnimationFrame(function () { next(); });
+      }
     };
-    set('0.08', 80, 'linear');
+    shade.style.transition = 'opacity 90ms linear';
+    shade.style.opacity = '1';
     setTimeout(function () {
       run();
-      // 强制同步回流，让新布局在"暗着"的这一帧里就位，避免亮回来时才重排
+      // 强制同步回流，让新布局在"全遮"的这一帧里就位
       void pf.offsetHeight;
-      set('1', 220, 'cubic-bezier(0, 0, 0.2, 1)');
-      setTimeout(function () {
-        shade.style.transition = '';
-        layers.forEach(function (el) { el.style.transition = ''; });
-        // 内容层原本可能有自己的 opacity（比如顶栏淡出），结束后交给 CSS 说了算
-        layers.forEach(function (el) { el.style.opacity = ''; });
-        shade.style.opacity = '0';
-        pf.__mbFading = false;
-      }, 260);
-    }, 85);
+      // 再白等两帧：第一帧把新布局光栅化出来，第二帧确认它已经上屏，
+      // 然后才让遮板开始淡出 —— 否则重绘会跟淡出撞在一起，就是那一下"顿"。
+      requestAnimationFrame(function () {
+        requestAnimationFrame(function () {
+          shade.style.transition = 'opacity 230ms cubic-bezier(0, 0, 0.2, 1)';
+          shade.style.opacity = '0';
+          setTimeout(finish, 250);
+        });
+      });
+    }, 95);
   }
 
   function flipCover(pf, run) {

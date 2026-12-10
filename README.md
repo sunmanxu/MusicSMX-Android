@@ -2451,6 +2451,59 @@ blur 的边缘外扩由 `.pf-cover-wrap { overflow: hidden }` 裁掉就够了。
 
 **验证**：34 步自检 **34 PASS / 0 FAIL**；越界审计 8 场景 **over 全 0**。
 
+### 三之十六、沉浸态来回切换一卡一卡（2026-12-10）
+
+用户原话："沉浸式界面来回切换的时候还是一卡一卡的，感觉画面会有奇怪的重构"。
+
+**先量再改**。用 `Long Animation Frame` API（`PerformanceObserver` 的 `long-animation-frame`）
+抓切换过程，命中的长帧是这样的：`{ dur: 97, style: 1, scripts: 0, render: 1 }`
+—— **主线程只花 1ms，97ms 全在 GPU 合成侧**。所以不是脚本、不是布局（这跟直觉相反，
+第一反应都会怀疑那段 flex → absolute 的重排，但重排只要 1ms）。
+
+继续用 rAF 帧间隔做 A/B（10 次进出为一组，本机 120Hz，超过 25ms 就算掉帧）：
+
+| 改动 | over25 | over50 | p99 | max |
+| --- | --- | --- | --- | --- |
+| 基线 | 27 | 7 | 52.2 | 121 |
+| 关掉封面图绘制（`img{opacity:0}`） | 11 | 5 | — | 122 |
+| 关掉 blur | 15 | 6 | 34.3 | 119 |
+
+关掉整张封面图绘制，长帧还在 → **瓶颈不是大图光栅化，是"带滤镜的子树被父级 opacity 拖着重绘"**。
+
+**四个真问题**
+
+1. `fadeThrough` 是去淡 `.pf-body`（里面装着整屏封面 + `filter: blur()`）和 `#pf-ambient`
+   （inset −10% 的 **64px** 全屏模糊层）。父级 opacity 动画会把这棵子树 flatten，
+   每一帧都要重算一次全屏模糊 —— 这就是那 50~120ms。
+2. `#pf-ambient` 在竖屏沉浸态**完全被封面盖住看不见**，却还在跑 46s 的 `pf-bg-drift` 动画。
+3. `.pf-cover` 挂着 `pf-cover-glow`（对 `box-shadow` 做 7.5s 无限动画）。box-shadow 每帧重绘，
+   而竖屏沉浸下 `.pf-cover` 是**整屏大小**，阴影全落在屏幕外，纯浪费。
+4. `fadeThrough` 里 `if (pf.__mbFading) { run(); return; }` —— 上一次淡场没跑完再切就直接硬切。
+   排队的是一次"没有淡场掩护的布局突变"，用户说的**"奇怪的重构"就是这一下**：
+   封面从 196 直接跳成全屏、歌词从右栏跳成整屏，一帧之内面目全非。
+
+**改法**
+
+- `fadeThrough` 换成**纯色遮板**：不再淡内容层，改成一块 `#pf-shade`（`#12141a`，
+  `z-index: 9` 压在所有内容之上）在 90ms 内淡到全不透明 → 切布局 + 强制回流 →
+  **白等两帧**（第一帧把新布局光栅化出来，第二帧确认上屏）→ 230ms 淡出。
+  纯色单层的 opacity 动画成本可以忽略，所有重活都发生在"遮板全不透明"的那两帧里，看不见。
+- 动画进行中再切 → **排队**（`pf.__mbPending`），等这次收工后下一帧再执行，不再硬切。
+- 竖屏沉浸态 `#pf-ambient { display: none }`（被封面完全遮住）、`.pf-cover { animation: none }`。
+- 层提升：`#player-full.pf-immo .pf-body { will-change: opacity }` +
+  `#player-full.pf-immo .pf-cover img { will-change: filter }`，避免父级 opacity 把它 flatten。
+
+**结果**（同样 10 次进出）：
+
+| | over25 | over50 | p99 | max |
+| --- | --- | --- | --- | --- |
+| 改前 | 27 | 7 | 52.2 | 121 |
+| 改后 | **1** | **1** | **13.3** | 108.9 |
+
+p99 从 52ms 掉到 13.3ms（基本就是满帧），只剩首次进入时一次 108ms（合成层初始化）。
+快速连点压测（150ms 间隔来回 6 轮）最终状态正确、`__mbFading`/`__mbPending` 都清干净、
+遮板 opacity 归 0。34 步自检 34 PASS，越界审计 over 全 0。
+
 ### 四、其它
 
 - 34 步自检全过（含新增的「均衡器 → 打开 / 关闭」两步）。
