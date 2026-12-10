@@ -1293,43 +1293,6 @@ textarea {
   transition: none;
 }
 
-/* 28.7 竖屏（含 813px 宽的手机比例）：沉浸态必须是「封面在上、歌词在下」，
-   横排那套在竖屏会把封面撑到 640px 宽、把歌词挤出屏幕（真机 813×1219 实测过）。 */
-@media (orientation: portrait) {
-  #player-full.pf-immo .pf-body {
-    flex-direction: column;
-    align-items: center;
-    justify-content: flex-start;
-    gap: clamp(10px, 1.6vh, 22px);
-    padding: 2px clamp(12px, 4vw, 28px) 0;
-  }
-  #player-full.pf-immo .pf-cover-col {
-    /* 竖屏同样不放大（见上面横屏那条注释），只把排版从"左右分栏"改成"上下堆叠" */
-    max-width: 100%;
-    flex-direction: column;
-    align-items: center;
-  }
-  #player-full.pf-immo .pf-lyrics-wrap {
-    width: 100%;
-    max-width: 100%;
-    height: auto;
-    flex: 1 1 auto;
-    min-height: 0;
-  }
-  #player-full.pf-immo .pf-lyric-line,
-  #player-full.pf-immo .pf-lyric-row .pf-lyric-cell {
-    font-size: calc(clamp(15px, 4.6vw, 24px) * var(--lyric-scale, 1));
-  }
-  /* 竖屏也只剩那颗退出键，别再压着歌词 */
-  #player-full.pf-immo .pf-bottom {
-    position: absolute;
-    left: 0;
-    bottom: 0;
-    width: auto;
-    padding: 0 0 clamp(6px, 1.2vh, 14px) clamp(10px, 3vw, 20px);
-    background: none;
-  }
-}
 
 /* =========================================================
    29) 1.0.17
@@ -1562,17 +1525,25 @@ textarea {
      这样它**不参与 .pf-cover-col 的尺寸计算** ——
      一开始写成普通 flex 子项时，col 被撑到 max-width 50vw，
      封面跟着从 left 48 挪到 150，整块海报就"跑右边去了"。
-     挂 absolute 之后 col 的宽度仍然只由 meta(406) 决定，封面位置原样不动。 */
+     挂 absolute 之后 col 的宽度仍然只由 meta(406) 决定，封面位置原样不动。
+     第十四版：改成 left/right 双贴边（宽度 = 封面列宽），不再是"内容宽 + translateX 居中"。
+     这样中间三颗（上一首/播放/下一首）在**封面中线**上居中，播放键严格压在封面正下方；
+     随机键从居中流里抽出去单独定位，不再把整排往右顶。 */
   display: flex;
   position: absolute;
   top: 100%;
-  left: 50%;
-  transform: translateX(-50%);
+  left: 0;
+  right: 0;
+  height: clamp(48px, 6.4vh, 64px);
   margin-top: clamp(14px, 3vh, 30px);
   align-items: center;
   justify-content: center;
-  gap: clamp(10px, 2.4vh, 26px);
+  gap: clamp(12px, 3vh, 30px);
+  /* 容器本身不吃点击：指头落在按钮之间的空隙上时，事件照旧冒到 #player-full → 退出沉浸。
+     按钮各自 pointer-events:auto 收回点击。 */
+  pointer-events: none;
 }
+#player-full.pf-immo #pf-immo-ctl > * { pointer-events: auto; }
 .pf-immo-btn {
   width: clamp(40px, 5.4vh, 54px);
   height: clamp(40px, 5.4vh, 54px);
@@ -1596,11 +1567,40 @@ textarea {
 }
 /* 中间那颗播放/暂停大一号、亮一档 */
 .pf-immo-btn.pf-immo-play {
-  width: clamp(48px, 6.4vh, 64px);
-  height: clamp(48px, 6.4vh, 64px);
+  width: clamp(52px, 6.8vh, 68px);
+  height: clamp(52px, 6.8vh, 68px);
   background: rgba(255, 255, 255, 0.16);
   border-color: rgba(255, 255, 255, 0.22);
   color: #fff;
+}
+/* 播放三角原来沿用了通用 55%，在一颗 68px 的圆里显得空、缩在中间。
+   单独放大到 66%，再往右推 8%（三角形视觉重心偏左，不推看着是"歪的"）。 */
+.pf-immo-btn.pf-immo-play .i-play svg {
+  width: 66%;
+  height: 66%;
+  margin-left: 8%;
+}
+.pf-immo-btn.pf-immo-play .i-pause svg {
+  width: 58%;
+  height: 58%;
+}
+/* 随机键：从居中流里抽出来贴左，去掉底圈、整体压到 38% 透明度。
+   用户要的是"知道它在、但别抢戏" —— 开着的时候只把颜色点亮，不加底也不加边框。
+   left 用 `50% - 半个封面宽`：正好落在封面左边界，跟上一首之间留一格多一点的间距，
+   换封面尺寸（--pf-cover-size）也能跟着走，不会贴在列边缘显得脱节。 */
+.pf-immo-btn#pf-immo-shuffle {
+  position: absolute;
+  left: calc(50% - var(--pf-cover-size, 406px) / 2);
+  top: 50%;
+  transform: translateY(-50%);
+  border-color: transparent;
+  background: transparent;
+  opacity: 0.38;
+}
+.pf-immo-btn#pf-immo-shuffle:active {
+  transform: translateY(-50%) scale(0.9);
+  background: transparent;
+  opacity: 0.8;
 }
 /* 播放/暂停图标纯 CSS 跟 #player-full.playing 走 —— 不用 JS 去同步图标 */
 #pf-immo-ctl .i-play,
@@ -1608,9 +1608,189 @@ textarea {
 #pf-immo-ctl .i-pause { display: none; }
 #player-full.playing #pf-immo-ctl .i-play { display: none; }
 #player-full.playing #pf-immo-ctl .i-pause { display: flex; }
-/* 随机开着的时候点亮 */
+/* 随机开着的时候只点亮颜色，不加底圈 —— 这颗键的存在感比另外三颗低一档 */
 .pf-immo-btn#pf-immo-shuffle.on {
   color: #7ad0ff;
-  background: rgba(122, 208, 255, 0.16);
-  border-color: rgba(122, 208, 255, 0.42);
+  opacity: 0.78;
+  background: transparent;
+  border-color: transparent;
+}
+
+/* 34) 1.0.35 第十四版：.pf-meta 拆成「缩略图 + 文本列」两层，
+   为竖屏沉浸态做准备。横屏下缩略图恒隐藏、文本列占满 meta 宽度，
+   跟拆之前的排版逐像素一致。 */
+#pf-meta-mini { display: none; }
+.pf-meta-text {
+  width: 100%;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 8px;
+}
+
+/* =========================================================
+   35) 竖屏沉浸（1.0.35 第十四版）
+   =========================================================
+   必须放在文件最末：它要压过 §33 的 #pf-immo-ctl { top: 100% } 和
+   §34 的 #pf-meta-mini { display: none } —— 同特异性靠后生效，
+   写在 §28.7 那个位置会被后面这两条反过来盖掉（实测竖屏按钮整排掉到屏幕外）。 */
+/* 28.7 竖屏（含 813px 宽的手机比例）：沉浸态走「整屏封面 + 歌词在上 + 信息压底」。
+   1.0.35 第十四版按用户口径重排：
+   - 大封面不再要求完整露出，直接铺满整屏当背景（object-fit: cover 裁掉边），
+     这样竖向空间才腾得出来；
+   - 歌词区占上半屏、从顶部开始；
+   - 歌名/歌手/专辑 + 播放键全部压到底部，歌名左边补一张小缩略图（大图已经进背景了）。 */
+@media (orientation: portrait) {
+  #player-full.pf-immo .pf-body {
+    flex-direction: column;
+    align-items: stretch;
+    justify-content: flex-start;
+    gap: 0;
+    /* 背景图要铺到屏幕边缘，外层留白全清掉 */
+    padding: 0;
+  }
+  /* ---- 背景层：封面铺满整屏，允许裁切 ---- */
+  #player-full.pf-immo .pf-cover-col {
+    position: absolute;
+    inset: 0;
+    max-width: none;
+    transform: none;
+    z-index: 0;
+  }
+  #player-full.pf-immo .pf-cover-wrap {
+    position: absolute;
+    inset: 0;
+    display: block;
+  }
+  #player-full.pf-immo .pf-cover-ring {
+    width: 100%;
+    height: 100%;
+    border-radius: 0;
+    box-shadow: none;
+    background: #0b0d10;
+  }
+  #player-full.pf-immo .pf-cover,
+  #player-full.pf-immo .pf-cover img {
+    border-radius: 0;
+  }
+  /* 压暗蒙板：白字直接压在画上会糊成一片。上、下两头更暗（歌词头部和底部信息条都在那儿） */
+  #player-full.pf-immo .pf-cover-col::after {
+    content: '';
+    position: absolute;
+    inset: 0;
+    z-index: 1;
+    pointer-events: none;
+    background: linear-gradient(
+      180deg,
+      rgba(6, 8, 11, 0.90) 0%,
+      rgba(6, 8, 11, 0.76) 28%,
+      rgba(6, 8, 11, 0.66) 56%,
+      rgba(6, 8, 11, 0.94) 72%,
+      rgba(6, 8, 11, 0.985) 100%
+    );
+  }
+  /* 歌词区背后再压一团柔光似的暗：封面本身带大字（专辑美术那种），
+     不压一层的话白歌词和白字画会糊在一起，读起来费劲。 */
+  #player-full.pf-immo .pf-lyrics-wrap::before {
+    content: '';
+    position: absolute;
+    inset: -12% -8% 0;
+    z-index: -1;
+    pointer-events: none;
+    background: radial-gradient(
+      ellipse 72% 62% at 50% 46%,
+      rgba(4, 6, 9, 0.62) 0%,
+      rgba(4, 6, 9, 0.32) 58%,
+      rgba(4, 6, 9, 0) 80%
+    );
+  }
+  /* ---- 歌词：占上半屏 ---- */
+  #player-full.pf-immo .pf-lyrics-wrap {
+    position: relative;
+    z-index: 2;
+    width: 100%;
+    max-width: 100%;
+    flex: 0 0 auto;
+    height: 52%;
+    max-height: 54%;
+    margin: 0;
+    /* 顶部留一口气：不留的话最上面那两行（作词/作曲这类元信息行）
+       会直接贴到状态栏边缘，跟背景画上的大字叠在一起 */
+    padding-top: clamp(8px, 1.8vh, 20px);
+  }
+  #player-full.pf-immo .pf-lyric-line,
+  #player-full.pf-immo .pf-lyric-row .pf-lyric-cell {
+    font-size: calc(clamp(15px, 4.6vw, 24px) * var(--lyric-scale, 1));
+  }
+  /* ---- 底部信息条：小缩略图 + 歌名/歌手/专辑 ----
+     bottom 用 calc 锁在按钮排之上（按钮高 68 + 间距 26 + 自身边距），
+     两块谁都别想再压到对方头上。 */
+  #player-full.pf-immo .pf-meta {
+    position: absolute;
+    left: 0;
+    right: 0;
+    bottom: calc(clamp(46px, 7.4vh, 62px) + 68px + 26px);
+    width: auto;
+    max-width: none;
+    margin: 0;
+    padding: 0 clamp(18px, 5vw, 34px);
+    flex-direction: row;
+    align-items: center;
+    justify-content: flex-start;
+    text-align: left;
+    gap: clamp(12px, 3vw, 18px);
+    opacity: 1 !important;
+    visibility: visible;
+    z-index: 3;
+  }
+  /* 只给沉浸态出图：普通态（含竖屏普通态）仍然没有这张小图 */
+  #player-full.pf-immo #pf-meta-mini {
+    display: block;
+    flex: 0 0 auto;
+    width: clamp(52px, 14vw, 72px);
+    height: clamp(52px, 14vw, 72px);
+    border-radius: 10px;
+    background-color: rgba(255, 255, 255, 0.08);
+    background-position: center;
+    background-size: cover;
+    background-repeat: no-repeat;
+    box-shadow: 0 8px 22px rgba(0, 0, 0, 0.5);
+  }
+  #player-full.pf-immo .pf-meta-text {
+    align-items: flex-start;
+    text-align: left;
+    gap: 4px;
+  }
+  #player-full.pf-immo .pf-title {
+    font-size: clamp(16px, 4.6vw, 22px);
+    text-align: left;
+  }
+  #player-full.pf-immo .pf-meta-sub {
+    justify-content: flex-start;
+    font-size: clamp(11px, 3.2vw, 15px);
+  }
+  /* ---- 播放键：贴底、仍以屏幕中线居中 ---- */
+  #player-full.pf-immo #pf-immo-ctl {
+    top: auto;
+    bottom: clamp(46px, 7.4vh, 62px);
+    height: clamp(52px, 6.8vh, 68px);
+    margin: 0;
+    z-index: 4;
+  }
+  /* 竖屏没有"封面左边界"可锚（封面已经在背景里铺满），随机键就按横屏同一套间距
+     反推位置：play 中心 50% → 减半宽 34、间距 30、prev 半宽 27 → prev 左边 50%-118，
+     再给 54 的间隙和自身 54 的宽度，就是 50%-226。跟横屏观感一致，别甩到屏边。 */
+  #player-full.pf-immo .pf-immo-btn#pf-immo-shuffle {
+    left: calc(50% - 226px);
+  }
+  /* 竖屏也只剩那颗退出键，别再压着底部的按钮排 */
+  #player-full.pf-immo .pf-bottom {
+    position: absolute;
+    left: 0;
+    bottom: 0;
+    width: auto;
+    padding: 0 0 clamp(6px, 1.2vh, 14px) clamp(8px, 2.4vw, 16px);
+    background: none;
+  }
 }

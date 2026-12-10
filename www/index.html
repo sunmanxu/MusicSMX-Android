@@ -1390,11 +1390,16 @@
         </div>
       </div>
       <div class="pf-meta">
-        <div class="pf-title" id="pf-title">未在播放</div>
-        <div class="pf-meta-sub">
-          <button class="pf-artist" id="pf-artist" title="">—</button>
-          <span class="pf-meta-dot">·</span>
-          <button class="pf-album" id="pf-album" title="">—</button>
+        <!-- 竖屏沉浸态用的小缩略图（横屏恒隐藏）：大封面这时候铺到背景里去了，
+             歌名这一行左边需要一张小图，不然只有字没有画面 -->
+        <div class="pf-meta-mini" id="pf-meta-mini" aria-hidden="true"></div>
+        <div class="pf-meta-text">
+          <div class="pf-title" id="pf-title">未在播放</div>
+          <div class="pf-meta-sub">
+            <button class="pf-artist" id="pf-artist" title="">—</button>
+            <span class="pf-meta-dot">·</span>
+            <button class="pf-album" id="pf-album" title="">—</button>
+          </div>
         </div>
       </div>
     </div>

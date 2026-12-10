@@ -2546,6 +2546,13 @@
     const sync = function () {
       const img = pf.querySelector('#pf-cover img');
       const src = (img && (img.getAttribute('src') || img.currentSrc)) || '';
+      // 竖屏沉浸态那张小缩略图跟着同一份 src 走（只在 portrait + pf-immo 下显示）。
+      // 放在上面那个 early-return 之前：环境色层已经是这张图时也要把缩略图补上。
+      const mini = document.getElementById('pf-meta-mini');
+      if (mini && src && mini.getAttribute('data-src') !== src) {
+        mini.setAttribute('data-src', src);
+        mini.style.backgroundImage = 'url("' + src + '")';
+      }
       if (!src || el.getAttribute('data-src') === src) return;
       el.setAttribute('data-src', src);
       el.style.backgroundImage = 'url("' + src + '")';

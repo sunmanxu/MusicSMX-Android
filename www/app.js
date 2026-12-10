@@ -6059,6 +6059,24 @@ function pfWake() {
 ['mousemove', 'mousedown', 'wheel', 'touchstart'].forEach(ev => {
   $('player-full').addEventListener(ev, pfWake, { passive: true });
 });
+
+// ---------- 沉浸态里点歌词 = 退出沉浸，不跳进度 ----------
+// 坑：唤醒是绑在 #player-full 的 touchstart/mousedown 上的（冒泡阶段），
+// 而"点歌词跳进度"是歌词行自己的 click。手指按下的那一瞬间 pfWake 已经把 pf-immo 摘掉了，
+// 于是等 click 跑到歌词行时 isImmersive() 早就 false —— 光在 click 里判断状态是拦不住的。
+// 所以在 capture 阶段（比任何冒泡都早）先记一笔"这一下是从沉浸态开始的"，click 里再看这笔账。
+let pfImmoTapAt = 0;
+['pointerdown', 'touchstart', 'mousedown'].forEach(ev => {
+  document.addEventListener(ev, function () {
+    let inside = false;
+    try { inside = !!(window.__mbImmersive && window.__mbImmersive.is()); } catch (e) {}
+    pfImmoTapAt = inside ? Date.now() : 0;
+  }, { capture: true, passive: true });
+});
+function immoTapShouldSkipSeek() {
+  // 700ms 窗口：够覆盖"按下 → 抬手 → click"这一整下，又不至于把下一次正常点击吃掉
+  return !!pfImmoTapAt && Date.now() - pfImmoTapAt < 700;
+}
 document.addEventListener('keydown', (e) => {
   if (pf.open) pfWake();
   // F11 / Ctrl+F 切换沉浸全屏（真全屏，隐藏系统标题栏）
@@ -6537,7 +6555,10 @@ function renderPFLyricsSingle(container, lines, mode) {
     div.dataset.mode = mode;
     div.dataset.t = line.time;
     div.appendChild(pfMakeLyricText(mode, line));
-    div.addEventListener('click', function () { pfSeekTo(parseFloat(this.dataset.t)); });
+    div.addEventListener('click', function () {
+      if (immoTapShouldSkipSeek()) return;
+      pfSeekTo(parseFloat(this.dataset.t));
+    });
     frag.appendChild(div);
   });
   container.innerHTML = '';
@@ -6597,7 +6618,10 @@ function renderPFLyricsColumns(container, lines, modes) {
       cell.appendChild(pfMakeLyricText(mode, line));
       row.appendChild(cell);
     });
-    row.addEventListener('click', function () { pfSeekTo(parseFloat(this.dataset.t)); });
+    row.addEventListener('click', function () {
+      if (immoTapShouldSkipSeek()) return;
+      pfSeekTo(parseFloat(this.dataset.t));
+    });
     frag.appendChild(row);
   });
   grid.appendChild(frag);
