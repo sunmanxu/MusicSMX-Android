@@ -2358,6 +2358,61 @@
   // 做法：切布局前后各量一次 rect，用 transform 把封面"钉"回旧位置旧尺寸，
   // 再下一帧放成 none，让位移和缩放一起补间。纯合成层，不重排。
   // 起点 scale 是 <1（缩小显示），缩小时位图是下采样的，不会糊。
+  // 1.0.35 第八版：改用 Material Motion 的 **Fade Through**，不再补间任何几何。
+  // 前七版把「封面放大 + 歌词撑开 + 顶底栏收走」这一堆布局变化当成可以补间的量，
+  // 结果每补一处就冒一处：位置瞬移（FLIP 修）、整块上移 34px（padding 过渡修）、
+  // insets 在尾巴上弹（冻结修）、合成层撤销（transform identity 修）、歌词宽度
+  // max-width:none 让 transition 直接失效（修）……越修越碎。
+  // 根因就一句话：**布局重排不可补间**，折行、行高、居中位置都是重算出来的。
+  // Material 官方对「两个版式差异大的视图之间」给的答案就是 Fade Through：
+  // 旧画面压暗 → 换布局 → 新画面亮回来，全过程只动 opacity，纯合成层、零重排。
+  // 深色背景下这一下像"眨眼"，比任何一次跳帧都干净。
+  function fadeThrough(pf, run) {
+    if (pf.__mbFading) { run(); return; }
+    pf.__mbFading = true;
+    // 注意：**不能给 #player-full 本身降 opacity**。它平时的底色是半透明的
+    // （rgba(18,20,26,.12)），一降不透明度就会透出底下的曲目列表，
+    // 录帧抓到的是"列表和播放页叠成一张"（用户之前否掉的"溶镜"就是这个观感）。
+    // 正确做法：最底下一层不透明的"遮板"不参与淡化，只淡它上面的内容层。
+    let shade = document.getElementById('pf-shade');
+    if (!shade) {
+      shade = document.createElement('div');
+      shade.id = 'pf-shade';
+      shade.style.cssText = 'position:absolute;inset:0;z-index:0;pointer-events:none;' +
+        'background:#12141a;opacity:0;';
+      pf.insertBefore(shade, pf.firstChild);
+    }
+    const layers = [
+      pf.querySelector('.pf-body'),
+      pf.querySelector('.pf-top'),
+      pf.querySelector('.pf-bottom'),
+      document.getElementById('pf-ambient')
+    ].filter(Boolean);
+    const set = function (op, dur, ease) {
+      shade.style.transition = 'opacity ' + dur + 'ms ' + ease;
+      shade.style.opacity = op;
+      layers.forEach(function (el) {
+        el.style.transition = 'opacity ' + dur + 'ms ' + ease;
+        el.style.opacity = op;
+      });
+    };
+    set('0.08', 80, 'linear');
+    setTimeout(function () {
+      run();
+      // 强制同步回流，让新布局在"暗着"的这一帧里就位，避免亮回来时才重排
+      void pf.offsetHeight;
+      set('1', 220, 'cubic-bezier(0, 0, 0.2, 1)');
+      setTimeout(function () {
+        shade.style.transition = '';
+        layers.forEach(function (el) { el.style.transition = ''; });
+        // 内容层原本可能有自己的 opacity（比如顶栏淡出），结束后交给 CSS 说了算
+        layers.forEach(function (el) { el.style.opacity = ''; });
+        shade.style.opacity = '0';
+        pf.__mbFading = false;
+      }, 260);
+    }, 85);
+  }
+
   function flipCover(pf, run) {
     const ring = pf.querySelector('.pf-cover-ring');
     if (!ring) { run(); return; }
@@ -2413,6 +2468,29 @@
     // 的一帧，用户说的「点一下海报闪一下」就是它。这张底片挂在 .pf-cover-col 上（没有名字，
     // 会进旧快照），apply 里立刻删掉，所以只补旧画面、不会在新画面里多出一个封面。
     const apply = function () {
+      // 进沉浸时把当时的系统栏 insets 冻住：之后原生收起状态栏会连推几次 insets
+      // （0 → 34 → 0），留白跟着变，封面和歌词就整块上下漂，表现出来就是"切过去又闪一下"。
+      // 冻在这里，沉浸全程的外层留白恒定，状态栏让出来的空间由环境色背景填着。
+      try {
+        if (on) {
+          const rootCS = getComputedStyle(document.documentElement);
+          const freeze = function (name) {
+            const v = rootCS.getPropertyValue(name).trim() || '0px';
+            pf.style.setProperty(name + '-frozen', v);
+          };
+          freeze('--mb-top');
+          freeze('--mb-left');
+          freeze('--mb-right');
+        } else {
+          // 退出时别立刻解冻：这会儿系统栏正在弹回来，insets 会在 0 和 34 之间跳两次，
+          // 立刻解冻就是又漂一下。等它稳定（600ms）再交还给 --mb-*。
+          setTimeout(function () {
+            pf.style.removeProperty('--mb-top-frozen');
+            pf.style.removeProperty('--mb-left-frozen');
+            pf.style.removeProperty('--mb-right-frozen');
+          }, 600);
+        }
+      } catch (e) {}
       pf.classList.toggle('pf-immo', !!on);
       const btn = document.getElementById('mb-pf-fs');
       if (btn) {
@@ -2427,13 +2505,9 @@
       // 观感就是"化过去了又顿一下"。
       setTimeout(function () { try { pullInsets(); } catch (e) {} }, 420);
     };
-    // 1.0.35 第五版：不再用 View Transition。
-    // VT 要整页拍两张位图，在小米平板 6S Pro 上每次稳定吃 40~70ms 主线程尖峰（用户说的「顿一下」），
-    // 而且偶尔还会漏出中间帧（封面空一帧 / 新旧画面各半）。
-    // 现在改成 FLIP：布局瞬间切好，封面用 transform 把"旧位置旧尺寸 → 新位置新尺寸"补间过去，
-    // 位移和缩放是同一条动画，不会再出现"先闪一下再放大"。
+    // 1.0.35 第八版：见上面 fadeThrough 的注释 —— 不再补间几何，整体暗一下再亮回来。
     if (pf.hidden) { apply(); return; }
-    flipCover(pf, apply);
+    fadeThrough(pf, apply);
   }
 
   // 说明：为了填 View Transition 捕获期那 40ms 的封面空洞，曾经在这里塞过一张 fixed 的"封面底片"。
@@ -2456,6 +2530,40 @@
       }
     };
   } catch (e) {}
+
+  // 1.0.35 第八版：沉浸态的环境色背景。
+  // 把当前封面图本身做成一个铺满整屏、强模糊、压暗的层，挂在 #player-full 的最底下。
+  // 切歌时封面 <img> 的 src 会变，用 MutationObserver 跟着换，不用改任何渲染逻辑。
+  function installAmbient() {
+    const pf = playerFullEl();
+    if (!pf) return;
+    let el = document.getElementById('pf-ambient');
+    if (!el) {
+      el = document.createElement('div');
+      el.id = 'pf-ambient';
+      pf.insertBefore(el, pf.firstChild);
+    }
+    const sync = function () {
+      const img = pf.querySelector('#pf-cover img');
+      const src = (img && (img.getAttribute('src') || img.currentSrc)) || '';
+      if (!src || el.getAttribute('data-src') === src) return;
+      el.setAttribute('data-src', src);
+      el.style.backgroundImage = 'url("' + src + '")';
+    };
+    sync();
+    const host = pf.querySelector('#pf-cover');
+    if (host && host.__mbAmbientObserver !== true) {
+      host.__mbAmbientObserver = true;
+      try {
+        new MutationObserver(sync).observe(host, {
+          childList: true,
+          subtree: true,
+          attributes: true,
+          attributeFilter: ['src']
+        });
+      } catch (e) {}
+    }
+  }
 
   function installPosterFs() {
     const ctl = document.querySelector('#player-full .pf-controls');
@@ -2542,6 +2650,10 @@
     installPosterFs();
     setTimeout(installPosterFs, 800);
     setTimeout(installPosterFs, 2500);
+    // 沉浸态的环境色背景（1.0.35 第八版）：封面放大虚化铺满整屏
+    installAmbient();
+    setTimeout(installAmbient, 800);
+    setTimeout(installAmbient, 2500);
     // 左下角缩略封面「点即出图」（1.0.19）+ 长按重抓封面（1.0.20）
     installFooterCoverFast();
     setTimeout(installFooterCoverFast, 600);

@@ -46,20 +46,20 @@ html {
   padding-right: var(--mb-right, env(safe-area-inset-right, 0px));
   padding-bottom: var(--mb-bottom, env(safe-area-inset-bottom, 0px));
   padding-left: var(--mb-left, env(safe-area-inset-left, 0px));
-  transition: padding-top 0.3s cubic-bezier(0.22, 0.61, 0.36, 1),
-              padding-bottom 0.3s cubic-bezier(0.22, 0.61, 0.36, 1);
+  /* 第八版起这里不再给 padding 做过渡：进出沉浸整块交给 fadeThrough，
+     过渡留着反而会在"亮回来"的那 200ms 里被看见（画面一边亮一边漂）。 */
 }
 
-/* 沉浸态把这层留白钉死，不让它跟着系统栏 insets 抖。
+/* 沉浸态把这层留白**冻结**在进入前的那一刻，不让它跟着系统栏 insets 抖。
    真机采样（进入沉浸后每帧记 --mb-top）：175ms 被推成 0、217ms 又变回 34px、
    367ms 再变 0 —— 系统栏收起不是一步到位，原生会连推好几次 insets。
-   因为上面给了 padding-top 0.3s 过渡，这一串抖动就变成整块画面上下漂 34px，
-   表现出来正是用户说的「切过去之后又闪一下，歌词和海报一起动」。
-   钉成固定值后，进出各补间一次，之后跟 insets 无关。 */
+   留白一变，整个画面（含封面）就跟着上下漂 34px，那正是"切过去之后又闪一下"。
+   现在进沉浸时由 bridge.js 把当时的 insets 写进 --mb-*-frozen，之后无论原生怎么推都不动，
+   状态栏空出来的那 34px 留白由环境色背景填着，视觉上就是封面的光晕延伸上去。 */
 #player-full.pf-immo {
-  padding-top: 0;
-  padding-left: 0;
-  padding-right: 0;
+  padding-top: calc(var(--mb-top-frozen, 0px) + var(--mb-extra-top, 0px));
+  padding-left: var(--mb-left-frozen, 0px);
+  padding-right: var(--mb-right-frozen, 0px);
 }
 
 /* 3) 触屏手感：禁掉长按弹菜单、双击缩放、文本选中，滚动条换成触屏惯性 */
@@ -1135,6 +1135,33 @@ textarea {
    - 顶栏/底栏 position:absolute 之后不再占位（布局效果和 display:none 一样），
      但 opacity 可以 0.35s 渐变；
    - 封面/歌词的宽高、字号各自加 transition，进沉浸是「慢慢撑开」而不是一步跳到位。 */
+/* 29.0 沉浸态的环境色背景 —— Apple Music / Spotify 全屏播放都是这么做的：
+   把封面自己放大、虚化、压暗，铺满整屏当底色。整页于是统一在专辑的色调里，
+   而不是"纯黑画布上贴一张方图"。
+   它不参与任何布局（绝对定位 + 背景图 + opacity + blur 缓存），进沉浸只做淡入，
+   所以不会给切换过程添新的抖动来源。层由 bridge.js 的 installAmbient() 创建，
+   封面换歌时跟着换图。 */
+#pf-ambient {
+  position: absolute;
+  inset: -10%;
+  z-index: 0;
+  pointer-events: none;
+  background-size: cover;
+  background-position: center;
+  background-repeat: no-repeat;
+  filter: blur(64px) saturate(1.6) brightness(0.52);
+  transform: scale(1.15);
+  opacity: 0;
+  visibility: hidden;
+  transition: opacity 0.55s ease, visibility 0.55s;
+  will-change: opacity;
+}
+#player-full.pf-immo #pf-ambient { opacity: 1; visibility: visible; }
+/* 内容层压在环境背景之上 */
+#player-full .pf-body { position: relative; z-index: 2; }
+#player-full .pf-top,
+#player-full .pf-bottom { z-index: 3; }
+
 #player-full.pf-immo .pf-top,
 #player-full.pf-immo .pf-bottom {
   position: absolute;
@@ -1172,11 +1199,11 @@ textarea {
   gap: clamp(16px, 2.4vw, 52px);
 }
 #player-full.pf-immo .pf-cover-col {
-  /* 尺寸只认**小视口**（svh）：系统状态栏收起前后 vh 会从 813 变成 837 再被 insets 推回来，
-     封面就会"进去之后再长一截"，用户看到的就是二次放大。svh 取的是最保守那一档，
-     不管状态栏在不在都是同一个数，进入过程尺寸恒定。后一行覆盖前一行，老 WebView 只吃 vh。
-     1.0.35 第四版再按用户要求收一档：58svh(471px) 太大，压到 50svh(≈407px)，
-     给歌词让出画幅，观感上不再是"封面霸屏"，又不至于小到缩成一角。 */
+  /* 1.0.35 第八版：几何过渡整个撤掉了，改走 Material 的 Fade Through
+     （见 bridge.js 的 fadeThrough）。既然换布局的过程被"暗一下再亮回来"盖住，
+     封面就又可以放心放大 —— 不用再担心"放大过程会不会闪"。
+     50svh 是用户认过的尺寸（真机 1219×813 → 406px），比普通态 293 大一档，
+     够撑起沉浸感，又不至于把歌词挤到没地方。 */
   --pf-cover-size: clamp(240px, 50vh, 560px);
   --pf-cover-size: clamp(240px, 50svh, 560px);
   max-width: 50vw;
@@ -1205,26 +1232,16 @@ textarea {
 }
 #player-full.pf-immo .pf-controls { column-gap: 0; }
 
-/* 28.6 进出沉浸的过渡：封面走 FLIP（JS 补间 transform，见 bridge.js），这里只留其它层。
-   为什么封面不在这里做 width/height 过渡：布局一切换，封面除了变大还会**横向挪位**
-   （普通态居中、沉浸态靠左），而位置跳变没法用 transition 补间 —— 造成的观感正是
-   「先闪一下（位置瞬移），然后再放大（尺寸渐变）」。FLIP 用 transform 把"位移+缩放"
-   一起补间，全程只动合成层，不重排、不模糊（起点是 scale<1 的缩小显示）。 */
-#player-full .pf-lyrics-wrap {
-  transition: max-width 0.3s cubic-bezier(0.22, 0.61, 0.36, 1),
-              height 0.3s cubic-bezier(0.22, 0.61, 0.36, 1);
-}
-#player-full .pf-top,
-#player-full .pf-bottom,
-#player-full .pf-meta,
-#player-full .pf-lyric-head-row,
-#player-full .pf-lyrics-toolbar {
-  transition: opacity 0.28s ease, visibility 0.28s ease, max-height 0.3s ease,
-              margin 0.3s ease, transform 0.28s ease;
-}
+/* 28.6 进出沉浸：不再做任何几何过渡，整段交给 bridge.js 的 fadeThrough
+   （Material Motion 的 Fade Through：暗下去 → 换布局 → 亮回来，全程只动 opacity）。
+   前七版试过 CSS transition / View Transition / FLIP 三条路，共同问题是
+   「布局重排本身不可补间」——补了位置补不了折行，补了折行补不了 insets，
+   每修一处就冒一处，观感始终是「闪一下再动」。既然换版式这件事没法平滑，
+   就不要让它被看见：暗 80ms、换好、亮回来 220ms，写死在这一处，别再加过渡。 */
+#player-full .pf-lyrics-wrap,
 #player-full .pf-lyric-line,
 #player-full .pf-lyric-row .pf-lyric-cell {
-  transition: color 0.3s ease, text-shadow 0.3s ease, font-size 0.3s ease;
+  transition: none;
 }
 
 /* 28.7 竖屏（含 813px 宽的手机比例）：沉浸态必须是「封面在上、歌词在下」，
@@ -1238,8 +1255,7 @@ textarea {
     padding: 2px clamp(12px, 4vw, 28px) 0;
   }
   #player-full.pf-immo .pf-cover-col {
-    --pf-cover-size: min(40vh, 420px);
-    --pf-cover-size: min(40svh, 420px);
+    /* 竖屏同样不放大（见上面横屏那条注释），只把排版从"左右分栏"改成"上下堆叠" */
     max-width: 100%;
     flex-direction: column;
     align-items: center;
