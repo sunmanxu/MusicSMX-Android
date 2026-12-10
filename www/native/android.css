@@ -1567,22 +1567,27 @@ textarea {
 }
 /* 中间那颗播放/暂停大一号、亮一档 */
 .pf-immo-btn.pf-immo-play {
-  width: clamp(52px, 6.8vh, 68px);
-  height: clamp(52px, 6.8vh, 68px);
+  --immo-play-size: clamp(52px, 6.8vh, 68px);
+  width: var(--immo-play-size);
+  height: var(--immo-play-size);
   background: rgba(255, 255, 255, 0.16);
   border-color: rgba(255, 255, 255, 0.22);
   color: #fff;
 }
-/* 播放三角原来沿用了通用 55%，在一颗 68px 的圆里显得空、缩在中间。
-   单独放大到 66%，再往右推 8%（三角形视觉重心偏左，不推看着是"歪的"）。 */
+/* 播放三角：**必须用 calc(px)，不能用百分比**。
+   .i-play 是 shrink-to-fit 的 flex 容器，宽度取决于 svg 本身，
+   百分比宽度在"包含块宽度依赖内容"时会退化成 auto，实际吃到 svg 的 width="24"
+   —— 之前写 66%/84% 量出来一直是 20px，就是掉这个坑里了。
+   第十五版按按钮直径的 74% 走，68px 的圆里是 50px（三角本体约 27×31），
+   一眼能看出是"主按钮"。往右推 4.5%：三角视觉重心在自身宽度 1/3 处，不推是歪的。 */
 .pf-immo-btn.pf-immo-play .i-play svg {
-  width: 66%;
-  height: 66%;
-  margin-left: 8%;
+  width: calc(var(--immo-play-size) * 0.74);
+  height: calc(var(--immo-play-size) * 0.74);
+  margin-left: calc(var(--immo-play-size) * 0.045);
 }
 .pf-immo-btn.pf-immo-play .i-pause svg {
-  width: 58%;
-  height: 58%;
+  width: calc(var(--immo-play-size) * 0.62);
+  height: calc(var(--immo-play-size) * 0.62);
 }
 /* 随机键：从居中流里抽出来贴左，去掉底圈、整体压到 38% 透明度。
    用户要的是"知道它在、但别抢戏" —— 开着的时候只把颜色点亮，不加底也不加边框。
@@ -1662,6 +1667,8 @@ textarea {
     position: absolute;
     inset: 0;
     display: block;
+    /* 背景图放大后要裁掉溢出，否则虚边会把外框撑出滚动条 */
+    overflow: hidden;
   }
   #player-full.pf-immo .pf-cover-ring {
     width: 100%;
@@ -1674,7 +1681,17 @@ textarea {
   #player-full.pf-immo .pf-cover img {
     border-radius: 0;
   }
-  /* 压暗蒙板：白字直接压在画上会糊成一片。上、下两头更暗（歌词头部和底部信息条都在那儿） */
+  /* 背景轻微散焦（第十五版）：整屏封面当壁纸用，对焦的压力全放在歌词和歌名上。
+     只糊背景、不糊前景 —— 蒙板和文字都是 ::after / 兄弟节点，不受 filter 影响。
+     这里**不要加 transform: scale()** 去躲虚边：blur 的边缘外扩被 .pf-cover-wrap
+     的 overflow:hidden 裁掉了，而 scale 会把 img 的盒子撑到 862×1256，
+     比视口大一圈（越界审计里 over=1 就是这么来的）。 */
+  #player-full.pf-immo .pf-cover img {
+    filter: blur(5px);
+  }
+  /* 压暗蒙板：白字直接压在画上会糊成一片。上、下两头更暗（歌词头部和底部信息条都在那儿）
+     第十五版把中间段从 0.66 放到 0.30：背景改成散焦之后本身就不抢戏了，
+     再压 0.66 会把封面糊成一整块黑，散焦就白做了。 */
   #player-full.pf-immo .pf-cover-col::after {
     content: '';
     position: absolute;
@@ -1683,15 +1700,16 @@ textarea {
     pointer-events: none;
     background: linear-gradient(
       180deg,
-      rgba(6, 8, 11, 0.90) 0%,
-      rgba(6, 8, 11, 0.76) 28%,
-      rgba(6, 8, 11, 0.66) 56%,
-      rgba(6, 8, 11, 0.94) 72%,
-      rgba(6, 8, 11, 0.985) 100%
+      rgba(6, 8, 11, 0.80) 0%,
+      rgba(6, 8, 11, 0.56) 26%,
+      rgba(6, 8, 11, 0.30) 56%,
+      rgba(6, 8, 11, 0.84) 74%,
+      rgba(6, 8, 11, 0.97) 100%
     );
   }
   /* 歌词区背后再压一团柔光似的暗：封面本身带大字（专辑美术那种），
-     不压一层的话白歌词和白字画会糊在一起，读起来费劲。 */
+     不压一层的话白歌词和白字画会糊在一起，读起来费劲。
+     散焦之后这团也一起减轻（0.62 → 0.52），否则会叠在蒙板上再把中间压黑。 */
   #player-full.pf-immo .pf-lyrics-wrap::before {
     content: '';
     position: absolute;
@@ -1699,21 +1717,24 @@ textarea {
     z-index: -1;
     pointer-events: none;
     background: radial-gradient(
-      ellipse 72% 62% at 50% 46%,
-      rgba(4, 6, 9, 0.62) 0%,
-      rgba(4, 6, 9, 0.32) 58%,
-      rgba(4, 6, 9, 0) 80%
+      ellipse 74% 60% at 50% 44%,
+      rgba(4, 6, 9, 0.52) 0%,
+      rgba(4, 6, 9, 0.26) 58%,
+      rgba(4, 6, 9, 0) 82%
     );
   }
-  /* ---- 歌词：占上半屏 ---- */
+  /* ---- 歌词：占上半屏 ----
+     第十五版把窗口一路放大：52% → 76%。原来只看到 5~6 行、当前行挤在屏幕
+     三分之一处，下面空出一大片；放到 76% 之后可见行数翻倍，当前行落到屏幕
+     中部偏上，读起来视线不用一直往上抬。上限卡在 .pf-meta 上方，不压歌名。 */
   #player-full.pf-immo .pf-lyrics-wrap {
     position: relative;
     z-index: 2;
     width: 100%;
     max-width: 100%;
     flex: 0 0 auto;
-    height: 52%;
-    max-height: 54%;
+    height: 76%;
+    max-height: 78%;
     margin: 0;
     /* 顶部留一口气：不留的话最上面那两行（作词/作曲这类元信息行）
        会直接贴到状态栏边缘，跟背景画上的大字叠在一起 */
