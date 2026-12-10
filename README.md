@@ -1787,6 +1787,47 @@ idle 时显式写 `opacity: 0 !important` / `pointer-events: none !important`（
 | 单点空白 | 0.9s 内回到 `class="player-full playing"`，`paused:false`、`t` 继续 +1（**没有误触暂停**）✅ |
 | 手动按钮 | 开→关都正常（进沉浸后按钮从 `[134,1925]` 挪到 `[103,1961]`，这是原有布局，不是这版改的） |
 
+### 三之二、把「切换生硬」和「那颗按钮」一起收拾掉（第二版）
+
+用户看完第一版的反馈两条：**切换太生硬**；**沉浸态里那颗全屏按钮可以藏掉，随便一点就能退**。
+
+**生硬的原因**：`pf-immo` 那套样式是用 `display: none` 一刀切的，而 `display` 不可过渡 ——
+按下的瞬间顶栏/底栏/播放控制"啪"地消失、封面一步从 293px 跳到 486px。
+
+**改法**（`android.css` §28.4 + 新增 §28.6）：
+
+- 顶栏/底栏从 `display:none` 换成 `position: absolute; left/right: 0; top/bottom: 0`
+  ＋ `opacity: 0`。脱离文档流之后占位效果和 `display:none` 一样（封面照样能撑满），
+  但透明度可以 0.36s 渐变；
+- 歌名 `.pf-meta` 和歌词头部行 `.pf-lyric-head-row` 淡出后收成 `max-height: 0`，
+  不然它们透明了还占着 60px，封面居中会偏；
+- 给 `.pf-cover-ring`（宽高）、`.pf-lyrics-wrap`（高）、`.pf-lyric-line`（字号）
+  各加 `transition: … 0.42s cubic-bezier(.22,.61,.36,1)`，进出都是"慢慢撑开/收拢"。
+
+**实测采样**（50ms 一帧，进沉浸）：
+
+| 时刻 | 封面宽 | 歌词区高 | 顶栏 opacity |
+| --- | --- | --- | --- |
+| 起始 | 293 | 536 | 1 |
+| +50ms | 312 | 545 | 0.99 |
+| +150ms | 419 | 640 | 0.44 |
+| +250ms | 466 | 682 | 0.10 |
+| +400ms | 486 | 699 | 0 |
+
+退出反向同样连续：486 → 471 → 442 → 375 → 338 → 318 → 304 → 297 → 294 → 293，
+顶栏 opacity 0 → 0.05 → 0.42 → 0.71 → 0.85 → 0.95 → 1 ✅
+
+**按钮与退出口径**：用户要「随便一点就退出」，所以干脆不再区分全屏是谁开的 ——
+
+- 沉浸态下 `.pf-bottom`（含那颗 `#mb-pf-fs`）连同 `.pf-side-left` 一起
+  `opacity: 0 / visibility: hidden / pointer-events: none`，截图里左下角干净了；
+- `window.__mbImmersive.leave()` 改成**无条件退出**（上一版还留着 `immoAuto` 区分自动/手动，
+  这一版删掉）：`pfWake()` 一跑就把 `pf-immo` 摘掉；
+- 副作用是手点按钮进的全屏，点一下屏幕也会退出 —— 这正是用户要的口径，
+  实测 `player-full pf-immo idle` → 点一下 → `player-full` ✅。
+
+34 步自检仍然 **34 PASS / 0 FAIL**。
+
 ### 四、其它
 
 - 34 步自检全过（含新增的「均衡器 → 打开 / 关闭」两步）。

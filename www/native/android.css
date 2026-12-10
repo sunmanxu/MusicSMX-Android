@@ -1111,16 +1111,41 @@ textarea {
   color: #fff;
 }
 
-/* 28.4 沉浸态：只显示专辑封面 + 歌词，并各自放大拉伸 */
+/* 28.4 沉浸态：只显示专辑封面 + 歌词，并各自放大拉伸。
+   1.0.35 第二版：用户反馈「切换太生硬」，所以这里不再用 display:none 一刀切 ——
+   display 没法过渡。改成「脱离文档流 + 淡出」：
+   - 顶栏/底栏 position:absolute 之后不再占位（布局效果和 display:none 一样），
+     但 opacity 可以 0.35s 渐变；
+   - 封面/歌词的宽高、字号各自加 transition，进沉浸是「慢慢撑开」而不是一步跳到位。 */
 #player-full.pf-immo .pf-top,
+#player-full.pf-immo .pf-bottom {
+  position: absolute;
+  left: 0;
+  right: 0;
+  opacity: 0 !important;
+  visibility: hidden;
+  pointer-events: none !important;
+}
+#player-full.pf-immo .pf-top { top: 0; }
+#player-full.pf-immo .pf-bottom { bottom: 0; }
+/* 这几块本来就在上面两条的子树里，单独再压一层是为了退出瞬间不闪出来 */
 #player-full.pf-immo .pf-meta,
 #player-full.pf-immo .pf-progress,
 #player-full.pf-immo .pf-center,
 #player-full.pf-immo .pf-side-right,
+#player-full.pf-immo .pf-side-left,
 #player-full.pf-immo .pf-lyrics-toolbar,
 #player-full.pf-immo .pf-spacing-panel,
 #player-full.pf-immo .pf-lyric-head-row {
-  display: none !important;
+  opacity: 0 !important;
+  pointer-events: none !important;
+}
+/* 歌名和歌词头部行淡出后别再占 60px：收成 0 高，封面才能真的居中撑满 */
+#player-full.pf-immo .pf-meta,
+#player-full.pf-immo .pf-lyric-head-row {
+  max-height: 0;
+  margin: 0;
+  overflow: hidden;
 }
 #player-full.pf-immo .pf-body {
   max-width: none;
@@ -1149,14 +1174,30 @@ textarea {
   min-height: 0;
 }
 #player-full.pf-immo .pf-controls { column-gap: 0; }
-/* 沉浸态别被"静止 3 秒自动淡出"顺手藏掉退出按钮 */
-#player-full.pf-immo .pf-bottom,
-#player-full.pf-immo.idle .pf-bottom,
-#player-full.pf-immo .pf-side-left,
-#player-full.pf-immo.idle .pf-side-left {
-  opacity: 1 !important;
-  visibility: visible !important;
-  pointer-events: auto !important;
+
+/* 28.6 过渡：进/出沉浸要「渐变」，不能一步跳。
+   能被浏览器补间的只有长度类属性，所以重点给封面尺寸、歌词区高度、字号、以及各层的透明度。 */
+#player-full .pf-cover-ring,
+#player-full .pf-cover-col {
+  transition: width 0.42s cubic-bezier(0.22, 0.61, 0.36, 1),
+              height 0.42s cubic-bezier(0.22, 0.61, 0.36, 1),
+              max-width 0.42s ease;
+}
+#player-full .pf-lyrics-wrap {
+  transition: height 0.42s cubic-bezier(0.22, 0.61, 0.36, 1), max-width 0.42s ease;
+}
+#player-full .pf-top,
+#player-full .pf-bottom,
+#player-full .pf-meta,
+#player-full .pf-lyric-head-row,
+#player-full .pf-lyrics-toolbar {
+  transition: opacity 0.36s ease, visibility 0.36s ease, max-height 0.42s ease,
+              margin 0.42s ease, transform 0.36s ease;
+}
+#player-full .pf-lyric-line,
+#player-full .pf-lyric-row .pf-lyric-cell {
+  transition: color 0.3s ease, text-shadow 0.3s ease, font-size 0.42s ease;
+}
 }
 /* 28.5 竖屏（含 813px 宽的手机比例）：沉浸态必须是「封面在上、歌词在下」，
    横排那套在竖屏会把封面撑到 640px 宽、把歌词挤出屏幕（真机 813×1219 实测过）。 */

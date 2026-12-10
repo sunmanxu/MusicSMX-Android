@@ -2346,14 +2346,13 @@
 
   // 1.0.35：这套沉浸全屏原本只有左下角那颗按钮能开。现在「海报页静置 5 秒」也要走同一条路
   // （用户原话：5 秒无操作的效果就是像左下角按钮点进去那样 —— 海报放大、歌词范围增加、隐藏系统状态栏），
-  // 与其在 app.js 里再写一套 CSS，不如共用这一份，所以把入口暴露出去，并用 immoAuto 记住
-  // 「这次全屏是自动开的还是用户自己点的」：自动开的，一碰屏幕就收回来；手动开的，别去动它。
-  let immoAuto = false;
-
-  function setImmersive(on, auto) {
+  // 与其在 app.js 里再写一套 CSS，不如共用这一份，所以把入口暴露出去。
+  // 退出口径：用户说「随便一点就可以退出沉浸式」，所以不再区分是自动开的还是手点开的 ——
+  // 沉浸态下任何一次触摸/点击都直接退出（见 app.js 的 pfWake）。按钮在沉浸态里也一并藏掉，
+  // 反正点哪儿都能出来，留着反而是块多余的补丁。
+  function setImmersive(on) {
     const pf = playerFullEl();
     if (!pf) return;
-    immoAuto = !!on && !!auto;
     pf.classList.toggle('pf-immo', !!on);
     const btn = document.getElementById('mb-pf-fs');
     if (btn) {
@@ -2372,12 +2371,12 @@
     window.__mbImmersive = {
       is: isImmersive,
       enter: function () {
-        if (isImmersive()) return;      // 已经在了（多半是用户手点的），别改写归属
-        setImmersive(true, true);
+        if (isImmersive()) return;
+        setImmersive(true);
       },
       leave: function () {
-        if (!immoAuto) return;          // 手动开的全屏，静置计时到了也照样留着
-        setImmersive(false, false);
+        if (!isImmersive()) return;
+        setImmersive(false);
       }
     };
   } catch (e) {}
