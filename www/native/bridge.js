@@ -705,7 +705,7 @@
   const AUDIO_RE = /\.(mp3|flac|wav|ogg|oga|opus|m4a|aac|mp4|webm|aif|aiff)$/i;
 
   const mb = {
-    version: '1.0.32-android',
+    version: '1.0.33-android',
 
     // ---- 曲库 ----
     pickFolders: function () {
@@ -2479,6 +2479,9 @@
     // 左上角 logo 点开安卓版 GitHub 仓库（1.0.28）
     installLogoGithub();
     [500, 1500, 3000].forEach(function (ms) { setTimeout(installLogoGithub, ms); });
+    // 浮层弹窗可拖动、关闭即复位（1.0.33）
+    installPanelDrag();
+    [400, 1200, 2600, 4500].forEach(function (ms) { setTimeout(installPanelDrag, ms); });
   }
 
   // ---------------- 1.0.30：设置里的「缓存位置」 ----------------
@@ -2643,6 +2646,231 @@
           if (el) el.title = el.textContent;
         });
       }).catch(function () {});
+    } catch (e) {}
+  }
+
+  // ---------------- 1.0.33：浮层弹窗可拖动（松手不记忆，关闭即复位） ----------------
+  // 需求原话：「只需要出来弹窗能拖动就行，关闭弹窗重新点开之后位置还是保持跟之前一样，
+  // 而不是拖动后的位置」。所以这里做的是「本次打开期间可挪，一关就归位」，故意不做位置记忆。
+  //
+  // 实现要点：
+  //  · 用独立 CSS 属性 `translate`，不用 transform —— .queue-panel 的滑入动画靠
+  //    transform:translateX(100%/.open→0)，.modal-box 的入场也吃 transform，
+  //    两者混用会把动画顶掉。translate 是另一个独立属性，可以叠加。
+  //  · 拖动柄只绑标题栏（.settings-pop-head / .queue-head / .modal-head …），
+  //    这样卡片内部的按钮、列表、滑块完全不受影响。
+  //  · 位移做视口夹取：面板至少要留 80×60 露在外面，拖不出屏幕。
+  //  · 复位靠 MutationObserver 盯 hidden / class：一关就清掉 translate。
+  const DRAG_PANELS = [
+    { sel: '#settings-modal', handle: '.settings-pop-head' },
+    { sel: '#queue-panel', handle: '.queue-head' },
+    { sel: '#theme-popover', handle: '.theme-popover-head' },
+    { sel: '#desktop-lyric-menu', handle: '.dlm-head, .desktop-lyric-menu-head' },
+    { sel: '#mb-mix .mb-mix-card', handle: '.mb-mix-head', watch: '#mb-mix' },
+    // 各类 .modal 的卡片：hidden 挂在父级 .modal 上，所以要看父级
+    { sel: '.modal-box', handle: '.modal-head', watchClosest: '.modal' }
+  ];
+
+  function panelDragOffset(el) {
+    const m = /(-?[\d.]+)px\s+(-?[\d.]+)px/.exec(el.style.translate || '');
+    return m ? [parseFloat(m[1]), parseFloat(m[2])] : [0, 0];
+  }
+
+  function isPanelClosed(el) {
+    if (el.hidden) return true;
+    // 队列抽屉/主题浮层这类靠 class 开关
+    if (el.classList.contains('queue-panel') && !el.classList.contains('open')) return true;
+    return false;
+  }
+
+  // 拖动柄的 touch-action 必须给「整棵子树」都设上：touch-action 不是继承属性，
+  // 只在标题栏容器上设没用 —— 手指按在标题文字那个 <span> 上时，浏览器按 span 的
+  // auto 判定手势，一拖就发 pointercancel（1.0.33 第一版 modal 拖不动就是这么来的）。
+  function ensureDragStyle() {
+    if (document.getElementById('mb-drag-style')) return;
+    const st = document.createElement('style');
+    st.id = 'mb-drag-style';
+    st.textContent =
+      '.mb-drag-handle,.mb-drag-handle *{touch-action:none!important;-webkit-user-select:none!important;user-select:none!important;}';
+    document.head.appendChild(st);
+  }
+
+  // 命中与位移一律用「屏幕坐标」screenX/screenY，不用 clientX/clientY。
+  // 原因（1.0.33 实测）：弹窗里有输入框、软键盘弹起时，WebView 的
+  // visualViewport 会变成 offsetTop=193 / height=437，此时把手指按在屏幕
+  // y=332 的标题栏上，事件报出来的却是 clientY=525（正好多了一个 offsetTop）。
+  // 拿 clientY 做命中判断会整体落到卡片外面的遮罩上，拖动永远起不来；
+  // 而 screenY 始终是 332，是干净的。屏幕坐标做差值也天然不受这个偏移影响。
+  function eventPoint(e) {
+    const t = (e.touches && e.touches[0]) || (e.changedTouches && e.changedTouches[0]) || null;
+    if (t) return [Number(t.screenX) || 0, Number(t.screenY) || 0];
+    let x = e.screenX, y = e.screenY;
+    if ((!x && !y) && (e.clientX || e.clientY)) { x = e.clientX; y = e.clientY; }  // 合成事件兜底
+    return [Number(x) || 0, Number(y) || 0];
+  }
+
+  function isNoDragZone(node) {
+    return !!(node && node.closest && node.closest('button, input, a, textarea, select, [data-close]'));
+  }
+
+  // 找出手指/光标真正压在哪个可拖标题栏上
+  function handleAt(x, y) {
+    const live = dragRegs.filter(function (r) { return !isPanelClosed(r.watch || r.el); });
+    if (!live.length) return null;
+    // 主路径：命中测试用 CSS 坐标，不受事件 clientY 偏移影响
+    let hit = null;
+    try { hit = document.elementFromPoint(x, y); } catch (err) { hit = null; }
+    if (hit && hit.closest) {
+      const h = hit.closest('.mb-drag-handle');
+      if (h && !isNoDragZone(hit)) {
+        for (let i = 0; i < live.length; i++) if (live[i].handle === h) return live[i];
+      }
+    }
+    // 兜底：按标题栏矩形判断（elementFromPoint 在视口位移时也可能不准）
+    for (let i = 0; i < live.length; i++) {
+      const reg = live[i];
+      const r = reg.handle.getBoundingClientRect();
+      if (r.width <= 0 || r.height <= 0) continue;
+      if (x < r.left || x > r.right || y < r.top || y > r.bottom) continue;
+      if (isNoDragZone(hit)) return null;
+      return reg;
+    }
+    return null;
+  }
+
+  function applyDrag(dx, dy) {
+    const c = dragCtx;
+    if (!c) return;
+    const el = c.reg.el;
+    const r = c.rect;
+    const w = r.width, h = r.height;
+    const KEEP_X = 80, KEEP_Y = 60;   // 至少要留这么多在屏内
+    let minX = -(r.left + w - KEEP_X);
+    let maxX = innerWidth - KEEP_X - r.left;
+    let minY = -(r.top + h - KEEP_Y);
+    let maxY = innerHeight - KEEP_Y - r.top;
+    if (minX > maxX) { minX = maxX = (minX + maxX) / 2; }
+    if (minY > maxY) { minY = maxY = (minY + maxY) / 2; }
+    const nx = Math.min(Math.max(c.bx + dx, minX), maxX);
+    const ny = Math.min(Math.max(c.by + dy, minY), maxY);
+    el.style.translate = nx.toFixed(1) + 'px ' + ny.toFixed(1) + 'px';
+  }
+
+  function startDrag(reg, x, y) {
+    const [bx, by] = panelDragOffset(reg.el);
+    dragCtx = { reg: reg, x0: x, y0: y, bx: bx, by: by, rect: reg.el.getBoundingClientRect(), moved: false };
+    reg.handle.style.cursor = 'grabbing';
+  }
+
+  function moveDrag(x, y) {
+    const c = dragCtx;
+    if (!c) return;
+    const dx = x - c.x0, dy = y - c.y0;
+    if (!c.moved && Math.abs(dx) < 4 && Math.abs(dy) < 4) return;   // 手抖不算拖
+    c.moved = true;
+    // rect 是拖动开始时的（已含当时的 translate），所以夹取基准要用未位移的左上角
+    applyDrag(dx, dy);
+  }
+
+  // 拖动结束后吞掉紧跟的一次 click，避免「拖着标题栏松手」被当成点击
+  function swallowClickOnce() {
+    const swallow = function (ev) { ev.stopPropagation(); ev.preventDefault(); };
+    document.addEventListener('click', swallow, { capture: true, once: true });
+    setTimeout(function () { document.removeEventListener('click', swallow, true); }, 350);
+  }
+
+  function endDrag() {
+    const c = dragCtx;
+    if (!c) return;
+    dragCtx = null;
+    try { c.reg.handle.style.cursor = 'grab'; } catch (err) {}
+    if (c.moved) swallowClickOnce();
+  }
+
+  let dragCtx = null;
+  const dragRegs = [];
+
+  function bindDragEvents() {
+    if (window.__mbDragBound === '1') return;
+    window.__mbDragBound = '1';
+
+    // 手势一开始就把滚动按住：手指压在遮罩上时 touch-action 是 auto，
+    // 不拦住的话浏览器会把手势判成滚动，紧接着发 pointercancel，拖动只走一两帧就断。
+    document.addEventListener('touchstart', function (e) {
+      if (dragCtx) return;
+      const p = eventPoint(e);
+      const reg = handleAt(p[0], p[1]);
+      if (!reg) return;
+      if (e.cancelable) e.preventDefault();
+      startDrag(reg, p[0], p[1]);
+    }, { capture: true, passive: false });
+
+    document.addEventListener('touchmove', function (e) {
+      if (!dragCtx) return;
+      if (e.cancelable) e.preventDefault();
+      const p = eventPoint(e);
+      moveDrag(p[0], p[1]);
+    }, { capture: true, passive: false });
+
+    document.addEventListener('touchend', endDrag, true);
+    document.addEventListener('touchcancel', endDrag, true);
+
+    // 鼠标路径（桌面浏览器里调试用）
+    document.addEventListener('pointerdown', function (e) {
+      if (e.pointerType !== 'mouse' || (typeof e.button === 'number' && e.button !== 0)) return;
+      if (dragCtx) return;
+      const reg = handleAt(e.clientX, e.clientY);
+      if (!reg) return;
+      e.preventDefault();
+      startDrag(reg, e.clientX, e.clientY);
+    }, true);
+    document.addEventListener('pointermove', function (e) {
+      if (!dragCtx || e.pointerType !== 'mouse') return;
+      moveDrag(e.clientX, e.clientY);
+    }, true);
+    document.addEventListener('pointerup', function (e) {
+      if (!dragCtx || e.pointerType !== 'mouse') return;
+      endDrag();
+    }, true);
+  }
+
+  function makePanelDraggable(el, handleSel, watchEl) {
+    if (!el || el.dataset.mbDraggable === '1') return;
+    // 优先用标题栏当手柄；没有标题栏的小卡片（如 .confirm-box）退回整卡，
+    // 按下落在按钮/输入框上时 handleAt 会直接放行，不会误拖。
+    const handle = (handleSel ? el.querySelector(handleSel) : null) || el;
+    if (!handle) return;
+    ensureDragStyle();
+    el.dataset.mbDraggable = '1';
+    handle.classList.add('mb-drag-handle');
+    handle.style.touchAction = 'none';   // 别让浏览器把拖动当成滚动
+    handle.style.cursor = 'grab';
+
+    if (dragRegs.some(function (r) { return r.handle === handle; })) return;
+    dragRegs.push({ el: el, handle: handle, watch: watchEl || null });
+
+    // 一关就复位：不记忆位置，下次打开还在原处
+    const target = watchEl || el;
+    try {
+      const mo = new MutationObserver(function () {
+        if (isPanelClosed(target)) el.style.translate = '';
+      });
+      mo.observe(target, { attributes: true, attributeFilter: ['hidden', 'class'] });
+    } catch (err) {}
+  }
+
+  function installPanelDrag() {
+    try {
+      bindDragEvents();
+      DRAG_PANELS.forEach(function (cfg) {
+        document.querySelectorAll(cfg.sel).forEach(function (el) {
+          let watch = null;
+          // 先就近找父级（.mb-mix / .modal 这类可能还没建出来），再退回全局查询
+          if (cfg.watch) watch = el.closest(cfg.watch) || document.querySelector(cfg.watch);
+          else if (cfg.watchClosest) watch = el.closest(cfg.watchClosest);
+          makePanelDraggable(el, cfg.handle, watch || undefined);
+        });
+      });
     } catch (e) {}
   }
 

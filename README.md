@@ -1533,3 +1533,70 @@ rect 前后完全一致（`[889,72,330,653]` 纹丝不动）。要做拖动得�
 - 测试跑完已把用户设置还原（排序 `addedTime/-1`、行距 `1.0`、逐字 `true`、歌词偏移归零）✅
 - 版本角标 `安卓HD 1.0.32`，`mb.version = '1.0.32-android'`
 
+
+## 1.0.33
+
+**需求（用户原话）**：「只需要出来弹窗能拖动就行 关闭弹窗重新点开之后 位置还是保持跟之前一样
+而不是拖动后的位置」。也就是 **只做「本次打开期间可以挪」，明确要求不记忆拖动后的位置**，
+一关就归位。所以这版没有任何位置持久化，纯运行时位移。
+
+### 改法
+
+全部写在 `www/native/bridge.js`，`app.js` 一行没动。新增 `installPanelDrag()` /
+`makePanelDraggable()` / `handleAt()` / `startDrag()` / `moveDrag()` / `endDrag()`，
+在 `boot()` 末尾调用并按 `[400,1200,2600,4500]` 多次重试（面板是动态建的）。
+
+- **位移用独立的 CSS 属性 `translate`**，不用 `transform`。`.queue-panel` 的滑入动画靠
+  `transform: translateX(100% → 0)`、`.modal-box` 的入场也吃 `transform`，混用会把动画顶掉；
+  `translate` 是另一个属性，可以和动画叠加。
+- **拖动柄只绑标题栏**：`#settings-modal→.settings-pop-head`、`#queue-panel→.queue-head`、
+  `#theme-popover→.theme-popover-head`、`#desktop-lyric-menu→.dlm-head`、
+  `#mb-mix .mb-mix-card→.mb-mix-head`、`.modal-box→.modal-head`。没有标题栏的小卡片
+  （如 `.confirm-box`）退回整卡作手柄。标题栏里的 `button / input / a / [data-close]` 一律放行，
+  点关闭按钮、点输入框都不受影响。
+- **复位靠 MutationObserver 盯 `hidden` / `class`**：面板一关就把 `translate` 清空，
+  下次打开自然回到原位。`#mb-mix` 和 `.modal-box` 的 `hidden` 挂在父级，所以看父级（`watchClosest`）。
+- **视口夹取**：面板至少要留 80×60 露在屏内，拖不出屏幕；`min > max`（面板比屏还大）时取中值。
+
+### 两个真坑（都是「代码看着对、真机就是不动」）
+
+**坑一：`touch-action` 不是继承属性。** 一开始只在标题栏容器上设 `touch-action:none`，
+手指按在标题栏那行文字（里面的 `<span>`）上时，浏览器按 span 的 `auto` 判定手势，
+一拖就发 `pointercancel`，拖动只走一两帧。改成给整棵子树设
+（`.mb-drag-handle, .mb-drag-handle * { touch-action: none }`）。真机查证：
+`getComputedStyle(head span).touchAction === 'none'` 才生效。
+
+**坑二（更隐蔽）：软键盘弹起时，`clientY` 会整体偏移一个 `visualViewport.offsetTop`。**
+新建歌单弹窗里有输入框且会自动聚焦，键盘弹起后实测
+`visualViewport = { offsetTop: 192, height: 437 }`；此时把手指按在屏幕 y=332 的标题栏上，
+事件报出来的却是 **`clientY = 525`（正好 +192）**，但 **`screenY` 仍然是 332**。
+拿 `clientX/clientY` 做命中判断，手指明明压在标题栏上，`elementFromPoint` 命中的却是
+卡片外面的 `.modal-mask`，`pointerdown` 的 target 也是 mask —— 拖动永远起不来。
+所以这版改成：**命中与位移一律走 `screenX/screenY`**，
+命中用 `document.elementFromPoint(screenX, screenY)`（命中测试用 CSS 坐标，不受这个偏移影响），
+位移用屏幕坐标差值（恒定偏移在差值里天然抵消）。
+另外在 `touchstart` 捕获阶段拦一次 `preventDefault()`：手指压在遮罩上时
+遮罩的 `touch-action` 是 `auto`，不拦住的话浏览器会把手势判成滚动，紧跟着发 `pointercancel`。
+
+> 顺带发现、**未在本版修**：键盘弹起 + 这个 192px 偏移，会让弹窗里的按钮点击整体偏下约 192px。
+> 实测点「×」关（`css 858,332`）实际命中 `modal-mask`（因为遮罩整片都归它，视觉上照样关掉，
+> 所以一直没被发现）；点「确定」一类按钮则会打空。这条和拖动无关，单独处理。
+
+### 真机实测（小米平板 6S Pro / HyperOS，1219×813 横屏，全部是 `adb shell input swipe` 真触摸）
+
+| 面板 | 打开原位 | 拖动后 | 关闭 | 重开 |
+| --- | --- | --- | --- | --- |
+| 设置面板 | `[434,88]` | `[315,159]`（translate `-119px 71.4px`） | translate 清空 | 回 `[434,88]` ✅ |
+| 队列抽屉 | `[889,72]` | `[722,172]`（translate `-167.4px 99.6px`） | translate 清空 | 回 `[889,72]` ✅ |
+| 新建歌单弹窗（**键盘弹着**） | `[330,304]` | `[178,403]`（translate `-152px 99.5px`） | translate 清空 | 回 `[330,304]` ✅ |
+
+`node test/cdp.js --run`：**34 PASS / 0 FAIL**。测试跑完已把用户设置还原
+（排序 `addedTime/-1`、行距 `1.0`、逐字 `true`、歌词偏移归零）。
+
+### 试过但没用的
+
+- `adb install` 直装 → `INSTALL_FAILED_USER_RESTRICTED`（HyperOS 限制，必须走 `pm install-create/write/commit` 会话式）。
+- 只在标题栏容器上设 `touch-action` → 点在标题文字上仍然 `pointercancel`（见坑一）。
+- 用 `clientX/clientY` 做命中 → 键盘弹起时整体错位到遮罩上（见坑二）。
+- `adb shell input swipe` 起点坐标按 `rect 中心 × dpr` 算是准的，但**必须**配合坑二的结论：
+  键盘弹起时 `screenY`（= 物理 / 2.5）才是手指真实位置，`clientY` 不是。
