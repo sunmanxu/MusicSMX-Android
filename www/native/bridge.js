@@ -2380,17 +2380,15 @@
       }
       // 连系统状态栏一起收起来才是真沉浸；失败也不影响页面内的沉浸布局
       try { nativeCall('setImmersiveBars', { on: !!on }).catch(function () {}); } catch (e) {}
-      // 系统栏隐藏/恢复会改 insets，让原生再推一次留白，避免下一屏顶到状态栏底下
-      setTimeout(function () { try { pullInsets(); } catch (e) {} }, 260);
+      // 系统栏隐藏/恢复会改 insets，让原生再推一次留白，避免下一屏顶到状态栏底下。
+      // 必须等溶镜跑完（0.2s）再推 —— 原来 260ms 正好卡在动画尾巴上，会额外插一次整页重排，
+      // 观感就是"化过去了又顿一下"。
+      setTimeout(function () { try { pullInsets(); } catch (e) {} }, 420);
     };
-    // 1.0.35 第三版：用 View Transition 做「快照补间」。
-    // 封面宽高是布局属性，直接 transition 的话这半秒里要反复重排 + 歌词反复换行，
-    // 掉帧就成了用户说的「生硬」。startViewTransition 让浏览器把改动前后各拍一张图，
-    // 只对两张图做 transform/opacity 补间 —— 中间不重排，所以滑顺（Chrome 111+ 支持）。
-    // 播放页已经隐藏时（关页面、切歌这种）没必要做动画，直接改。
-    if (!pf.hidden && typeof document.startViewTransition === 'function') {
-      try { document.startViewTransition(apply); return; } catch (e) {}
-    }
+    // 1.0.35 第五版：不再用 View Transition。
+    // VT 要整页拍两张位图，在小米平板 6S Pro 上每次稳定吃 40~70ms 主线程尖峰（用户说的「顿一下」），
+    // 而且偶尔还会漏出中间帧（封面空一帧 / 新旧画面各半）。尺寸过渡全部交给 android.css §28.6 的
+    // CSS transition，这里只负责切 class。播放页已经隐藏时（关页面、切歌）本来就没什么可动画的。
     apply();
   }
 
