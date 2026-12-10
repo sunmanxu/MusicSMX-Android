@@ -50,6 +50,18 @@ html {
               padding-bottom 0.3s cubic-bezier(0.22, 0.61, 0.36, 1);
 }
 
+/* 沉浸态把这层留白钉死，不让它跟着系统栏 insets 抖。
+   真机采样（进入沉浸后每帧记 --mb-top）：175ms 被推成 0、217ms 又变回 34px、
+   367ms 再变 0 —— 系统栏收起不是一步到位，原生会连推好几次 insets。
+   因为上面给了 padding-top 0.3s 过渡，这一串抖动就变成整块画面上下漂 34px，
+   表现出来正是用户说的「切过去之后又闪一下，歌词和海报一起动」。
+   钉成固定值后，进出各补间一次，之后跟 insets 无关。 */
+#player-full.pf-immo {
+  padding-top: 0;
+  padding-left: 0;
+  padding-right: 0;
+}
+
 /* 3) 触屏手感：禁掉长按弹菜单、双击缩放、文本选中，滚动条换成触屏惯性 */
 html,
 body {
@@ -1170,7 +1182,11 @@ textarea {
   max-width: 50vw;
 }
 #player-full.pf-immo .pf-lyrics-wrap {
-  max-width: none;
+  /* 这里原来写的是 max-width: none —— 而 none 不是长度，transition 直接失效，
+     宽度就从 536 一帧跳到 686、左边界瞬移 71px，用户看到的是「歌词啪一下铺开」。
+     换成一个够大的具体值，宽度就能顺着 max-width 的过渡连续长过去
+     （到 flex 可用宽度 686 就被兜住，之后不再变）。 */
+  max-width: 70vw;
   flex: 1 1 auto;
   height: clamp(320px, 86vh, 1100px);
   height: clamp(320px, 86svh, 1100px);
@@ -1195,7 +1211,8 @@ textarea {
    「先闪一下（位置瞬移），然后再放大（尺寸渐变）」。FLIP 用 transform 把"位移+缩放"
    一起补间，全程只动合成层，不重排、不模糊（起点是 scale<1 的缩小显示）。 */
 #player-full .pf-lyrics-wrap {
-  transition: max-width 0.3s cubic-bezier(0.22, 0.61, 0.36, 1);
+  transition: max-width 0.3s cubic-bezier(0.22, 0.61, 0.36, 1),
+              height 0.3s cubic-bezier(0.22, 0.61, 0.36, 1);
 }
 #player-full .pf-top,
 #player-full .pf-bottom,
@@ -1229,7 +1246,7 @@ textarea {
   }
   #player-full.pf-immo .pf-lyrics-wrap {
     width: 100%;
-    max-width: none;
+    max-width: 100%;
     height: auto;
     flex: 1 1 auto;
     min-height: 0;

@@ -2377,13 +2377,22 @@
     // 声明 transition —— 不再等 requestAnimationFrame，否则要白等一帧，
     // 手感上是"点下去先愣一下才开始动"。
     ring.getBoundingClientRect();
+    // will-change 让这张封面在动画前后都待在合成层上：不然 transform 一归零，
+    // 层提升被撤销、406px 大图要重新光栅化一次，就是那一下"海报闪"。
+    ring.style.willChange = 'transform';
     ring.style.transition = 'transform 0.3s cubic-bezier(0.22, 0.61, 0.36, 1)';
-    ring.style.transform = 'none';
+    // 终点写 translate(0,0) scale(1,1) 而不是 none：none 会把这个合成层撤销，
+    // 406px 的大封面要按新尺寸重新光栅化一次，那一下就是"海报闪"。
+    // 留着 identity 的 transform，层一直在，位图不用重做。
+    ring.style.transform = 'translate(0px, 0px) scale(1, 1)';
+    // 清理推迟到 720ms：420ms 处原生还会补推一次 insets，360ms 收工的话正好撞上去。
     setTimeout(function () {
-      ring.style.transition = '';
-      ring.style.transform = '';
+      ring.style.transition = 'none';
       ring.style.transformOrigin = '';
-    }, 360);
+      requestAnimationFrame(function () {
+        ring.style.transition = '';
+      });
+    }, 720);
   }
 
   function setImmersive(on) {
