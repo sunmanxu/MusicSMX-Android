@@ -367,7 +367,12 @@ const S = {
   fetchingCover: new Set(),
   fetchingCoverP: new Map(), // path -> 进行中的取封面 Promise（被去重挡掉的请求挂在后面等结果）
   coverRetryAt: new Set(),   // 已安排补抓的 path（本轮播放每首只补一次，失败不无限重试）
-  fetchingLyrics: false,
+  // 正在取歌词的 path 集合（1.0.35 第十二版：以前是个全局布尔 `false`，
+  // 连点下一首时后几首的请求会被前一首"占用中"直接挡掉 —— 见 fetchAndApplyLyrics 的注释）
+  fetchingLyrics: new Set(),
+  // 已经确认「所有词源都没找着」的 path。界面空态据此写「未找到歌词」而不是
+  // 一直「正在获取歌词...」（1.0.35 第十二版）
+  lyricsMissing: new Set(),
   // 本地缓存文件列表（启动时扫描）
   localCoverFiles: new Map(), // key(artist-title小写) -> 文件路径
   localLyricsFiles: new Map(), // key(artist-title小写) -> 文件路径
@@ -4520,12 +4525,57 @@ function lyricsStillFor(track) {
 
 function renderLyricsFor(track, data) {
   if (!lyricsStillFor(track)) return false;
+  if (track && track.path) S.lyricsMissing.delete(track.path);
   renderLyrics(data);
   return true;
 }
 
+// 空态文案：确认没词就直说，别让用户一直等
+function lyricsEmptyHtml(track) {
+  if (track && S.lyricsMissing && S.lyricsMissing.has(track.path)) {
+    return '<div class="pf-lyric-empty">未找到歌词，右键可换词源</div>';
+  }
+  return '<div class="pf-lyric-empty">正在获取歌词...</div>';
+}
+
+// 每首歌自己一把锁（1.0.35 第十二版）。
+// 以前这里是一个全局布尔 S.fetchingLyrics：连点「下一首」时，前一首还在 await 网络，
+// 后面几首的 fetchAndApplyLyrics 全部被 `if (S.fetchingLyrics) return false` 挡回去；
+// 等前一首回来把锁松开，也没有任何逻辑再去取后面那首的词 ——
+// 屏幕上就永远停在「正在获取歌词...」。实测：连点三次后 cur=203、lyricsLen=0、锁已释放。
+// 改成按 path 记「谁在取」：不同歌互不阻塞，同一首才去重（跟封面的 fetchingCover 一个套路）。
 async function fetchAndApplyLyrics(track, silent = false) {
-  if (!track || S.fetchingLyrics) return false;
+  if (!track) return false;
+  if (S.fetchingLyrics.has(track.path)) return false;
+  S.fetchingLyrics.add(track.path);
+  let ok = false;
+  try {
+    ok = await fetchAndApplyLyricsCore(track, silent);
+    return ok;
+  } finally {
+    S.fetchingLyrics.delete(track.path);
+    // 取失败时别让界面永远停在「正在获取歌词...」：
+    // 以前 silent 的失败什么都不写，用户看到的就是一句正在获取，等到天荒地老。
+    if (!ok) markLyricsMissing(track);
+  }
+}
+
+// 空手而归时把空态文案改掉（只改「还是当前歌 + 确实没有词」的情况）
+function markLyricsMissing(track) {
+  if (!lyricsStillFor(track)) return;
+  if ((S.lyrics && S.lyrics.length) || S.lyricsCache.has(track.path)) return;
+  if (track && track.path) S.lyricsMissing.add(track.path);
+  const body = $('lyrics-body');
+  if (body && body.querySelector('.lyrics-empty')) {
+    body.innerHTML = '<div class="lyrics-empty">未找到歌词（右键歌词区可以换词源）</div>';
+  }
+  const pfl = $('pf-lyrics');
+  if (pfl && pfl.querySelector('.pf-lyric-empty')) {
+    pfl.innerHTML = '<div class="pf-lyric-empty">未找到歌词，右键可换词源</div>';
+  }
+}
+
+async function fetchAndApplyLyricsCore(track, silent = false) {
   if (S.lyricsCache.has(track.path)) {
     const cached = S.lyricsCache.get(track.path);
     if (!lyricsStillFor(track)) return false;
@@ -4594,7 +4644,6 @@ async function fetchAndApplyLyrics(track, silent = false) {
       console.error('读取本地歌词失败:', e);
     }
   }
-  S.fetchingLyrics = true;
   try {
     const res = await mb.fetchLyrics(track.artist, track.title, trackDurationSec(track));
     if (res.ok && res.lrc) {
@@ -4630,8 +4679,6 @@ async function fetchAndApplyLyrics(track, silent = false) {
   } catch (e) {
     if (!silent) toast('获取歌词失败：' + e.message);
     return false;
-  } finally {
-    S.fetchingLyrics = false;
   }
 }
 
@@ -4642,7 +4689,8 @@ async function fetchLyricsFromSource(source, track) {
   if (!track) return;
   // 清除缓存，强制重新获取
   S.lyricsCache.delete(track.path);
-  S.fetchingLyrics = true;
+  // 手动换源也占这把锁：跟自动加载撞上时，先让自动那次结束，避免两边同时写
+  S.fetchingLyrics.add(track.path);
   try {
     const res = await mb.fetchLyricsFromSource(source, track.artist, track.title, trackDurationSec(track));
     if (res.ok && res.lrc) {
@@ -4707,7 +4755,7 @@ async function fetchLyricsFromSource(source, track) {
   } catch (e) {
     toast('获取歌词失败：' + e.message);
   } finally {
-    S.fetchingLyrics = false;
+    S.fetchingLyrics.delete(track.path);
   }
 }
 
@@ -5914,6 +5962,11 @@ function openPlayerFull() {
     renderPFLyrics(S.lyrics);
   } else if (S.lyricsCache.has(S.tracks[S.current].path)) {
     renderLyrics(S.lyricsCache.get(S.tracks[S.current].path));
+  } else if (S.settings.autoLyrics) {
+    // 1.0.35 第十二版：以前这里什么都不做 —— 只有「切歌」那条路径才会去取词，
+    // 所以打开播放页时若这首从没取过词，歌词区就永远停在「正在获取歌词...」，
+    // 看起来就是「歌词不会自动加载」。这里补一次，同一首有 Set 去重不会重复发。
+    fetchAndApplyLyrics(S.tracks[S.current], true);
   }
   // 进来先完整显示操作层，静止 3.2 秒后才进入沉浸态
   $('player-full').classList.remove('idle');
@@ -6250,7 +6303,7 @@ function updatePlayerFull() {
     renderLyrics(S.lyricsCache.get(t.path));
   } else {
     const pfLyricsEl = $('pf-lyrics');
-    pfLyricsEl.innerHTML = '<div class="pf-lyric-empty">正在获取歌词...</div>';
+    pfLyricsEl.innerHTML = lyricsEmptyHtml(t);
     pfLyricsEl.classList.remove('multi-col');
     pfLyricsEl.style.removeProperty('--lyric-cols');
     pf.lyrics = [];

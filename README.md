@@ -2219,6 +2219,75 @@ meta 内容与普通态逐字一致（`#pf-title` = `Somewhere in Ann Arbor` + H
 
 > 用户 2026-12-10 明确要求：**以后凡是涉及多个方案选择、或大范围改动，先问过再动手。**
 
+### 三之十二、歌词不自动加载的三个坑（第十二版）
+
+用户报「歌词好像不会自动加载，请检查类似的问题」。查下来是三处独立的病，都出在**异步 + 切歌**上：
+
+**坑一（主因）：歌词用的是一把全局布尔锁，连点下一首时把后面几首的请求全饿死了。**
+
+```js
+async function fetchAndApplyLyrics(track, silent) {
+  if (!track || S.fetchingLyrics) return false;   // ← 全局单例
+  ...
+  S.fetchingLyrics = true;
+  ... await mb.fetchLyrics(...) ...
+  finally { S.fetchingLyrics = false; }
+}
+```
+
+连点「下一首」：第一首还在 `await` 网络，后面几首一进来就被 `S.fetchingLyrics` 挡回去，
+等第一首回来松开锁，**也没有任何逻辑再去取后面那首的词**。
+实测（改前）：连点三次 → `cur=203 / Die For You`、`lyricsLen: 0`、锁已释放 `false`、
+`#pf-lyrics` 永远停在「正在获取歌词...」。
+
+改法：照封面那套（`fetchingCover` 早就是 `Set` + Promise 去重）换成 **按 path 的 Set**：
+不同歌互不阻塞，同一首才去重；`finally` 只删自己那把。
+
+```js
+fetchingLyrics: new Set(),
+...
+if (!track) return false;
+if (S.fetchingLyrics.has(track.path)) return false;
+S.fetchingLyrics.add(track.path);
+try { return await fetchAndApplyLyricsCore(track, silent); }
+finally { S.fetchingLyrics.delete(track.path); if (!ok) markLyricsMissing(track); }
+```
+
+实测（改后）：从 922 连点 923、924 → `cur=924 / The Greatest Show`、`lyricsLen: 81`、
+`ownerMatch: true`、DOM 81 行 ✅
+
+**坑二：打开播放页时根本不发请求。**
+
+`openPlayerFull()` 里只做「有 `S.lyrics` 就渲染 / 有缓存就渲染 / 否则写一句『正在获取歌词...』」，
+**没有 else 去取**。取词只挂在「切歌」（`playAt` 那条路径）和启动装载上。
+于是打开播放页时若这首从没取过词，就是一句假的「正在获取歌词...」，等多久都不会有。
+
+改法：补一个 `else if (S.settings.autoLyrics) fetchAndApplyLyrics(track, true);`
+（同一首有 Set 去重，不会重复发请求）。
+
+**坑三：取词失败时什么都不写，界面永远「正在获取歌词...」。**
+
+`silent = true` 的失败路径原本连 toast 都没有。新增 `S.lyricsMissing`（Set of path）：
+
+- 失败 → `markLyricsMissing(track)` 把空态文案换成「未找到歌词，右键可换词源」；
+- 成功 → `renderLyricsFor()` 里把它从集合里删掉；
+- 空态文案统一走 `lyricsEmptyHtml(track)`，`updatePlayerFull` 也用它，
+  这样播放状态变化把 innerHTML 重写一遍时不会又变回「正在获取」。
+
+实测（改后）：切到无词的《Free Loop (口琴版)》→ 等 16s → `missing: true`、
+文案 `未找到歌词，右键可换词源` ✅
+
+**顺带排查过的、确认没问题的**：
+
+| 地方 | 结论 |
+| --- | --- |
+| 封面 `fetchAndApplyCover` | 早就是 `fetchingCover: Set` + `fetchingCoverP: Map`（同曲挂后面等结果），且 `applyCover` 里有「只有当前曲才刷界面」的守卫 |
+| `autoFixSingle` 的 `autoFixing` | 全局布尔，但那是**手动单首修复**的防连点，不涉及切歌，合理保留 |
+| 歌词翻译补全 `autoFillTranslation` | 内部的写回都走 `renderLyricsFor(track, ...)`，已有归属校验 |
+
+34 步自检 **34 PASS / 0 FAIL**（注意：`播放页 翻译 按钮` 这一步要**当前曲有译文**才稳，
+跑之前先切到有词的歌，否则会误报一条失败）。
+
 ### 四、其它
 
 - 34 步自检全过（含新增的「均衡器 → 打开 / 关闭」两步）。
