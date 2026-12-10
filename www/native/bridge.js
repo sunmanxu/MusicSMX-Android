@@ -2353,17 +2353,28 @@
   function setImmersive(on) {
     const pf = playerFullEl();
     if (!pf) return;
-    pf.classList.toggle('pf-immo', !!on);
-    const btn = document.getElementById('mb-pf-fs');
-    if (btn) {
-      btn.classList.toggle('on', !!on);
-      btn.title = on ? '退出全屏（回到完整播放页）' : '全屏沉浸（只显示封面和歌词）';
-      btn.innerHTML = on ? FS_SVG_OUT : FS_SVG_IN;
+    const apply = function () {
+      pf.classList.toggle('pf-immo', !!on);
+      const btn = document.getElementById('mb-pf-fs');
+      if (btn) {
+        btn.classList.toggle('on', !!on);
+        btn.title = on ? '退出全屏（回到完整播放页）' : '全屏沉浸（只显示封面和歌词）';
+        btn.innerHTML = on ? FS_SVG_OUT : FS_SVG_IN;
+      }
+      // 连系统状态栏一起收起来才是真沉浸；失败也不影响页面内的沉浸布局
+      try { nativeCall('setImmersiveBars', { on: !!on }).catch(function () {}); } catch (e) {}
+      // 系统栏隐藏/恢复会改 insets，让原生再推一次留白，避免下一屏顶到状态栏底下
+      setTimeout(function () { try { pullInsets(); } catch (e) {} }, 260);
+    };
+    // 1.0.35 第三版：用 View Transition 做「快照补间」。
+    // 封面宽高是布局属性，直接 transition 的话这半秒里要反复重排 + 歌词反复换行，
+    // 掉帧就成了用户说的「生硬」。startViewTransition 让浏览器把改动前后各拍一张图，
+    // 只对两张图做 transform/opacity 补间 —— 中间不重排，所以滑顺（Chrome 111+ 支持）。
+    // 播放页已经隐藏时（关页面、切歌这种）没必要做动画，直接改。
+    if (!pf.hidden && typeof document.startViewTransition === 'function') {
+      try { document.startViewTransition(apply); return; } catch (e) {}
     }
-    // 连系统状态栏一起收起来才是真沉浸；失败也不影响页面内的沉浸布局
-    try { nativeCall('setImmersiveBars', { on: !!on }).catch(function () {}); } catch (e) {}
-    // 系统栏隐藏/恢复会改 insets，让原生再推一次留白，避免下一屏顶到状态栏底下
-    setTimeout(function () { try { pullInsets(); } catch (e) {} }, 260);
+    apply();
   }
 
   // app.js 的 pfSleep / pfWake 通过这两个口子驱动静置沉浸（见 1.0.35 说明）

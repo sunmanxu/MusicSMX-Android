@@ -1828,6 +1828,59 @@ idle 时显式写 `opacity: 0 !important` / `pointer-events: none !important`（
 
 34 步自检仍然 **34 PASS / 0 FAIL**。
 
+### 三之三、CSS 过渡也不行，换 View Transition 位图补间（第三版）
+
+第二版采样曲线明明是连续的、opacity 也在渐变，用户依旧回「**很生硬**」。
+查下来 CSS `transition` 治不了根：封面的 `width/height`、歌词区的 `height` 都是**布局属性**，
+每帧都要重排 ＋ 歌词整段重新折行（双列、几百字），掉帧表现出来就是"卡着跳过去"。
+渐变的是数值，不是画面。
+
+方案改成 **View Transition API**（Chromium 把改动前后各拍一张位图，只对快照做
+transform/opacity 补间，中间不重排）。前提核对过：本机 WebView 是 **Chrome/158**，
+`typeof document.startViewTransition === 'function'`、
+`CSS.supports('view-transition-name','pf-cover')` 均为 true。
+
+**改动**：
+
+- `android.css` §28.6 把封面宽高、歌词高度、字号的 `transition` **删掉**（留着会和 VT 抢，
+  出现"位图补间叠着布局补间"的双重跳），只保留 opacity / visibility / max-height / margin 这些
+  不引起重排的过渡；
+- 新增 §28.7：给 `#player-full .pf-cover-ring` 打 `view-transition-name: pf-cover`、
+  `.pf-lyrics-wrap` 打 `pf-lyrics`；`::view-transition-group(...)` 0.52s
+  `cubic-bezier(.32,.72,0,1)`，root 交叉淡入 0.34s；
+  `@supports not (view-transition-name: none)` 里再兜回第二版的 CSS 过渡，老 WebView 不至于零动画；
+- `bridge.js` 的 `setImmersive()` 拆出内部 `apply`：`#player-full` 可见且浏览器支持 VT 时走
+  `document.startViewTransition(apply)`，否则直接 `apply()`。系统状态栏的
+  `nativeCall('setImmersiveBars')` 留在 `apply` 里 —— 它发生在快照**之下**，动画结束时新页面
+  已经是满屏状态，状态栏这一跳被交叉淡入盖住，不会在动画中途把视口顶一下。
+
+**踩的坑：默认共享元素会"发灰消失"。** 第一版录帧（`Page.startScreencast`，给
+`test/cdp.js` 加了 `--cast` 模式）抓到中间帧封面几乎看不见、整屏泛灰 —— Chrome 默认给共享元素做
+"old 淡出 ＋ new 淡入"，两块半透明图叠在黑底上就成了鬼影。修法是关掉这两条默认动画，
+几何补间只交给 group 一层：
+
+```css
+::view-transition-old(pf-cover), ::view-transition-new(pf-cover),
+::view-transition-old(pf-lyrics), ::view-transition-new(pf-lyrics) { animation: none; }
+::view-transition-old(pf-cover), ::view-transition-old(pf-lyrics) { opacity: 0; }
+::view-transition-new(pf-cover), ::view-transition-new(pf-lyrics) { opacity: 1; }
+```
+
+**录帧复核**（`node test\cdp.js --cast 1600 'pfSleep()'`，47 帧，横屏 800×506 缩略）：
+
+| 帧 | 画面 |
+| --- | --- |
+| f06 | 普通态：封面 293、顶栏三个歌词开关、歌名、进度、控制条、左下角全屏按钮俱全 |
+| f12 | **中段**：封面长到约 310，歌名半透明淡出，底栏/播放键淡掉，顶栏仍在 |
+| f16 | **后段**：封面接近满高、状态栏已消失、歌名和底栏没了、双列歌词撑开 |
+| f30 | 稳定沉浸态：干净，无鬼影无发灰 |
+
+`probe-vt.js` 侧同时确认两块共享元素的 `::view-transition-group` 动画真的跑起来了
+（`pf-cover@520ms` / `pf-lyrics@520ms` / root `@340ms`，进出各触发一次）。
+退出方向同样连续，没有"缩回去的时候抖一下"。
+
+34 步自检 **34 PASS / 0 FAIL**（VT 快照期页面不可交互，但自检步骤间隔 ≥500ms，未受影响）。
+
 ### 四、其它
 
 - 34 步自检全过（含新增的「均衡器 → 打开 / 关闭」两步）。

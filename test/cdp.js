@@ -71,6 +71,7 @@ class CDP {
       p(o);
     } else if (o.method) {
       this.events.push(o);
+      if (this.onEvent) { try { this.onEvent(o); } catch (e) {} }
     }
   }
   _send(obj) {
@@ -122,6 +123,34 @@ async function main() {
     const fs = require('fs');
     const out = await cdp.eval(fs.readFileSync(process.argv[3], 'utf8'), true);
     console.log(typeof out === 'string' ? out : JSON.stringify(out, null, 1));
+    process.exit(0);
+    return;
+  }
+  if (arg === '--cast') {
+    // node cdp.js --cast <毫秒> '<触发用的表达式>'   → 存帧到 test/cast/fNN.jpg
+    const fs = require('fs');
+    const path = require('path');
+    const dur = Number(process.argv[3] || 2500);
+    const trigger = process.argv[4] || 'null';
+    const dir = path.join(__dirname, 'cast');
+    fs.rmSync(dir, { recursive: true, force: true });
+    fs.mkdirSync(dir, { recursive: true });
+    const frames = [];
+    cdp.onEvent = (o) => {
+      if (o.method !== 'Page.screencastFrame') return;
+      frames.push({ ts: o.params.metadata && o.params.metadata.timestamp, data: o.params.data });
+      cdp.send('Page.screencastFrameAck', { sessionId: o.params.sessionId });
+    };
+    await cdp.send('Page.enable');
+    await cdp.send('Page.startScreencast', { format: 'jpeg', quality: 78, everyNthFrame: 1, maxWidth: 800 });
+    await new Promise((r) => setTimeout(r, 300));
+    await cdp.eval(trigger, true);
+    await new Promise((r) => setTimeout(r, dur));
+    await cdp.send('Page.stopScreencast');
+    frames.forEach((f, i) => {
+      fs.writeFileSync(path.join(dir, 'f' + String(i).padStart(2, '0') + '.jpg'), Buffer.from(f.data, 'base64'));
+    });
+    console.log(JSON.stringify({ frames: frames.length, dir }));
     process.exit(0);
     return;
   }

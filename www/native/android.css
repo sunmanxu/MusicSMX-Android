@@ -1175,17 +1175,7 @@ textarea {
 }
 #player-full.pf-immo .pf-controls { column-gap: 0; }
 
-/* 28.6 过渡：进/出沉浸要「渐变」，不能一步跳。
-   能被浏览器补间的只有长度类属性，所以重点给封面尺寸、歌词区高度、字号、以及各层的透明度。 */
-#player-full .pf-cover-ring,
-#player-full .pf-cover-col {
-  transition: width 0.42s cubic-bezier(0.22, 0.61, 0.36, 1),
-              height 0.42s cubic-bezier(0.22, 0.61, 0.36, 1),
-              max-width 0.42s ease;
-}
-#player-full .pf-lyrics-wrap {
-  transition: height 0.42s cubic-bezier(0.22, 0.61, 0.36, 1), max-width 0.42s ease;
-}
+/* 28.6 尺寸类过渡不再用 CSS transition（原因见 28.7），这里只留透明度与文字的细微过渡 */
 #player-full .pf-top,
 #player-full .pf-bottom,
 #player-full .pf-meta,
@@ -1196,8 +1186,65 @@ textarea {
 }
 #player-full .pf-lyric-line,
 #player-full .pf-lyric-row .pf-lyric-cell {
-  transition: color 0.3s ease, text-shadow 0.3s ease, font-size 0.42s ease;
+  transition: color 0.3s ease, text-shadow 0.3s ease;
 }
+
+/* 28.7 进出沉浸改用 View Transition 做「morph」。
+   1.0.35 第三版：用户仍嫌生硬。根因是封面宽高属于**布局属性**，每帧都要重新排版 +
+   歌词重新换行，0.42s 里重排十几次，掉帧就是「卡着跳过去」的观感。
+   View Transition 的做法完全不同：浏览器把「改之前」和「改之后」各拍一张位图，
+   只对两个快照做 transform/opacity 补间，中间一帧都不重排，所以天然顺滑。
+   - pf-cover / pf-lyrics 两个名字让封面和歌词区做「共享元素」的位移+缩放补间；
+   - 顶栏/底栏这种「有→无」，由 root 的交叉淡入负责；
+   - 设备 WebView 是 Chrome 158，startViewTransition 从 111 起就有。 */
+#player-full .pf-cover-ring { view-transition-name: pf-cover; }
+#player-full .pf-lyrics-wrap { view-transition-name: pf-lyrics; }
+
+::view-transition-group(pf-cover),
+::view-transition-group(pf-lyrics) {
+  animation-duration: 0.52s;
+  animation-timing-function: cubic-bezier(0.32, 0.72, 0, 1);
+}
+::view-transition-old(pf-cover),
+::view-transition-new(pf-cover),
+::view-transition-old(pf-lyrics),
+::view-transition-new(pf-lyrics) {
+  animation-duration: 0.52s;
+  animation-timing-function: cubic-bezier(0.32, 0.72, 0, 1);
+  /* 缩放时加一点模糊过渡，边缘不会「硬」 */
+  mix-blend-mode: normal;
+}
+/* 关键：共享元素**不要**再做一次交叉淡化。
+   Chrome 默认是 old 淡出 + new 淡入，两块半透明图叠在黑底上，中间那几帧封面会整个"发灰、
+   像消失了"（真机逐帧录屏 f09 就抓到了这个鬼影）。几何补间交给 ::view-transition-group 就够了，
+   所以旧帧直接隐藏、新帧完全不透明。 */
+::view-transition-old(pf-cover),
+::view-transition-old(pf-lyrics) {
+  animation: none;
+  opacity: 0;
+}
+::view-transition-new(pf-cover),
+::view-transition-new(pf-lyrics) {
+  animation: none;
+  opacity: 1;
+}
+::view-transition-old(root),
+::view-transition-new(root) {
+  animation-duration: 0.34s;
+  animation-timing-function: ease;
+}
+
+/* 不支持 View Transition 的老 WebView 退回 CSS 过渡（至少不是硬切） */
+@supports not (view-transition-name: none) {
+  #player-full .pf-cover-ring {
+    transition: width 0.42s cubic-bezier(0.22, 0.61, 0.36, 1),
+                height 0.42s cubic-bezier(0.22, 0.61, 0.36, 1);
+  }
+  #player-full .pf-lyrics-wrap { transition: height 0.42s cubic-bezier(0.22, 0.61, 0.36, 1); }
+  #player-full .pf-lyric-line,
+  #player-full .pf-lyric-row .pf-lyric-cell {
+    transition: color 0.3s ease, text-shadow 0.3s ease, font-size 0.42s ease;
+  }
 }
 /* 28.5 竖屏（含 813px 宽的手机比例）：沉浸态必须是「封面在上、歌词在下」，
    横排那套在竖屏会把封面撑到 640px 宽、把歌词挤出屏幕（真机 813×1219 实测过）。 */
