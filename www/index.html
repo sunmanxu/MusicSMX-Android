@@ -426,7 +426,6 @@
       </label>
       <div class="mb-update-box">
         <div class="mb-update-line" id="mb-update-line">点「检查更新」去 GitHub 看有没有新版本</div>
-        <div class="mb-update-notes" id="mb-update-notes" hidden></div>
         <div class="mb-update-bar" id="mb-update-bar" hidden><i></i></div>
       </div>
     </div>
@@ -434,6 +433,25 @@
       <button class="btn ghost" id="btn-check-update">检查更新</button>
       <button class="btn" id="btn-save-settings">保存设置</button>
     </div>
+</div>
+
+<!-- 更新说明弹窗（手机版 1.0.3）：检查更新后把 Release 正文放进独立弹窗，不再挤在设置面板里 -->
+<div id="mb-update-modal" class="modal" hidden>
+  <div class="modal-mask" id="mb-update-mask"></div>
+  <div class="modal-box mb-update-modal">
+    <div class="modal-head">
+      <span id="mb-update-modal-title">发现新版本</span>
+      <button class="modal-close" id="mb-update-modal-x">×</button>
+    </div>
+    <div class="modal-body">
+      <div class="mb-update-modal-sub" id="mb-update-modal-sub"></div>
+      <div class="mb-update-modal-notes" id="mb-update-modal-notes"></div>
+    </div>
+    <div class="modal-foot">
+      <button class="btn ghost" id="mb-update-modal-later">稍后</button>
+      <button class="btn primary" id="mb-update-modal-ok">下载并安装</button>
+    </div>
+  </div>
 </div>
 
 <!-- 歌词面板 -->

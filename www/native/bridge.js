@@ -734,7 +734,7 @@
   const AUDIO_RE = /\.(mp3|flac|wav|ogg|oga|opus|m4a|aac|mp4|webm|aif|aiff)$/i;
 
   const mb = {
-    version: '1.0.2-android',
+    version: '1.0.3-android',
 
     // ---- 曲库 ----
     pickFolders: function () {
@@ -4622,14 +4622,52 @@
       .replace(/\n{3,}/g, '\n\n')
       .trim();
   }
-  function updNotes(md, title) {
-    const el = document.getElementById('mb-update-notes');
-    if (!el) return;
-    const body = notesToPlain(md);
-    if (!body) { el.hidden = true; el.textContent = ''; return; }
-    el.textContent = (title ? title + '\n' : '') + body;
-    el.hidden = false;
-    el.scrollTop = 0;
+  // ---- 更新说明弹窗（1.0.3）----
+  // 之前把 Release 正文塞在设置面板状态行下面，手机上又挤又看不全；
+  // 现在检查完单独弹一张：标题=版本，副标题=当前版本/包大小，正文可滚，底部两个按钮。
+  const UPD_MODAL = { onOk: null, wired: false };
+  function closeUpdateModal() {
+    const m = document.getElementById('mb-update-modal');
+    if (m) m.hidden = true;
+    UPD_MODAL.onOk = null;
+  }
+  function wireUpdateModal() {
+    if (UPD_MODAL.wired) return;
+    const m = document.getElementById('mb-update-modal');
+    if (!m) return;
+    UPD_MODAL.wired = true;
+    ['mb-update-modal-x', 'mb-update-mask', 'mb-update-modal-later'].forEach(function (id) {
+      const el = document.getElementById(id);
+      if (el) el.addEventListener('click', closeUpdateModal);
+    });
+    const ok = document.getElementById('mb-update-modal-ok');
+    if (ok) ok.addEventListener('click', function () {
+      const cb = UPD_MODAL.onOk;
+      closeUpdateModal();
+      if (typeof cb === 'function') cb();
+    });
+  }
+  function openUpdateModal(opt) {
+    opt = opt || {};
+    wireUpdateModal();
+    const m = document.getElementById('mb-update-modal');
+    if (!m) return;
+    const t = document.getElementById('mb-update-modal-title');
+    const sub = document.getElementById('mb-update-modal-sub');
+    const notes = document.getElementById('mb-update-modal-notes');
+    const later = document.getElementById('mb-update-modal-later');
+    const ok = document.getElementById('mb-update-modal-ok');
+    if (t) t.textContent = opt.title || '更新';
+    if (sub) { sub.textContent = opt.sub || ''; sub.hidden = !opt.sub; }
+    if (notes) {
+      const body = notesToPlain(opt.notes);
+      notes.textContent = body || '这一版没有写更新说明。';
+      notes.scrollTop = 0;
+    }
+    if (later) { later.textContent = opt.laterText || '稍后'; later.hidden = !!opt.hideLater; }
+    if (ok) ok.textContent = opt.okText || '下载并安装';
+    UPD_MODAL.onOk = opt.onOk || null;
+    m.hidden = false;
   }
 
   function updCurrentVersion() {
@@ -4643,7 +4681,6 @@
     UPD.installed = false;
     updBtn('检查中…');
     updBar(0, false);
-    updNotes('');
     updLine('正在查 GitHub 上的最新版本…', 'warn');
     mb.checkUpdate().then(function (r) {
       UPD.busy = false;
@@ -4661,12 +4698,26 @@
         UPD.phase = 'ready';
         const size = r.asset ? fmtMB(r.asset.size) : '';
         updLine('发现新版本 ' + latestShow + '（当前 ' + cur + (size ? '，安装包 ' + size : '') + '）', 'good');
-        updNotes(r.notes, '本次更新内容：');
         updBtn('下载并安装');
+        // 说明放进独立弹窗：点「下载并安装」直接接着走下载流程，「稍后」就关掉
+        openUpdateModal({
+          title: '发现新版本 ' + latestShow,
+          sub: '当前版本 ' + cur + (size ? ' · 安装包 ' + size : ''),
+          notes: r.notes,
+          okText: '下载并安装',
+          laterText: '稍后',
+          onOk: doDownloadAndInstall
+        });
       } else {
         UPD.phase = 'latest';
         updLine('已是最新版本（' + cur + '，GitHub 上最新是 ' + latestShow + '）', 'good');
-        updNotes(r.notes, '当前版本 ' + latestShow + ' 的更新内容：');
+        openUpdateModal({
+          title: '已是最新版本',
+          sub: '当前版本 ' + cur + ' · GitHub 最新 ' + latestShow,
+          notes: r.notes,
+          okText: '知道了',
+          hideLater: true
+        });
       }
     }).catch(function (e) {
       UPD.busy = false;
