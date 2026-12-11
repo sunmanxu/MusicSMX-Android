@@ -1,4 +1,4 @@
-package cn.sunmanxu.musicsmx;
+package cn.sunmanxu.musicsmx.phone;
 
 import android.Manifest;
 import android.content.pm.PackageManager;

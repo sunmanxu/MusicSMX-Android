@@ -1,7 +1,7 @@
 <?xml version='1.0' encoding='utf-8'?>
 <resources>
-    <string name="app_name">MusicSMX</string>
-    <string name="title_activity_main">MusicSMX</string>
-    <string name="package_name">cn.sunmanxu.musicsmx</string>
-    <string name="custom_url_scheme">cn.sunmanxu.musicsmx</string>
+    <string name="app_name">MusicSMX 手机版</string>
+    <string name="title_activity_main">MusicSMX 手机版</string>
+    <string name="package_name">cn.sunmanxu.musicsmx.phone</string>
+    <string name="custom_url_scheme">cn.sunmanxu.musicsmx.phone</string>
 </resources>

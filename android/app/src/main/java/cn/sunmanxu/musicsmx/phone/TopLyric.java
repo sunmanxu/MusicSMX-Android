@@ -1,4 +1,4 @@
-package cn.sunmanxu.musicsmx;
+package cn.sunmanxu.musicsmx.phone;
 
 import android.content.Context;
 import android.graphics.PixelFormat;

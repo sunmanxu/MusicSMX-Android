@@ -6027,6 +6027,9 @@ const PF_IDLE_MS = 5000;
 function pfSleep() {
   const el = $('player-full');
   if (!el || !pf.open) return;
+  // 手机版（bridge.js 打开 __mbNoAutoImmersive）：取消 5 秒静置自动淡出/自动进沉浸。
+  // 手机上"看着看着界面自己放大"很出戏，改成一碰不动就永远不动，要沉浸自己点右上角。
+  if (window.__mbNoAutoImmersive) return;
   el.classList.add('idle');
   document.body.classList.add('pf-idle');
   // 1.0.35：静置 5 秒不只是"淡出操作层"，而是直接切成左下角那颗按钮的沉浸全屏
@@ -6109,24 +6112,46 @@ if (mb.onFullScreenChange) {
 }
 
 // 设置全屏背景（双层交叉淡入淡出）
+// 2026-12-11 手机版：切歌时整页会「变透明、透出后面的歌单」，根因就是这里的淡入方式——
+// 旧写法是「新层 0→1 淡入，同时把旧层 1→0 淡出」，两层各走一半的那一瞬间，
+// 叠出来的总不透明度只有 1-(1-0.5)(1-0.5)=0.75，剩下 25% 全透给主页。
+// 现在改成：新层永远铺在旧层**上面**、从 0 淡入到 1，旧层全程保持不透明，
+// 等新层彻底盖住了再把旧层收掉 —— 任何时刻总不透明度都是 1。
 function setPFBackground(blurredUrl) {
   const layers = [$('pf-bg-a'), $('pf-bg-b')];
+  if (!layers[0] || !layers[1]) return;
   const curIdx = pf.bgIndex;
   const nextIdx = 1 - curIdx;
   const curLayer = layers[curIdx];
   const nextLayer = layers[nextIdx];
+  const seq = (pf.bgSeq = (pf.bgSeq || 0) + 1);
+  // 没有新海报就什么都别做：空层被推上来时它只有那层半透明的默认渐变
+  // （海报模式下 --bg 是 12% 的透明色），整页就「变透明」透出后面的歌单了。
+  // 宁可继续显示上一首的海报，也不要闪一下空的。
+  if (!blurredUrl) return;
   // 在新层设置背景
-  if (blurredUrl) {
-    nextLayer.style.backgroundImage = `url(${blurredUrl})`;
-  } else {
-    nextLayer.style.backgroundImage = '';
-  }
+  nextLayer.style.backgroundImage = `url(${blurredUrl})`;
+  nextLayer.style.zIndex = '2';
+  nextLayer.style.opacity = '0';
+  curLayer.style.zIndex = '1';
   // 强制重排，确保 transition 生效
   void nextLayer.offsetWidth;
-  // 淡入新层，淡出旧层
   nextLayer.style.opacity = '1';
-  curLayer.style.opacity = '0';
   pf.bgIndex = nextIdx;
+  // 淡入走完再把旧层收掉（按实际 transition 时长算，别写死 600，测试里改慢了也会跟着走）
+  let dur = 600;
+  try {
+    const d = parseFloat(getComputedStyle(nextLayer).transitionDuration);
+    if (!isNaN(d)) dur = d * 1000;
+  } catch (e) {}
+  clearTimeout(pf.bgTimer);
+  pf.bgTimer = setTimeout(() => {
+    if (pf.bgSeq !== seq) return;
+    curLayer.style.opacity = '0';
+    curLayer.style.zIndex = '';
+    nextLayer.style.zIndex = '';
+    pf.bgTimer = null;
+  }, dur + 40);
 }
 
 // ---------- 海报底色模式（2026-11-19 引入，2026-11-20 起为默认背景模式） ----------

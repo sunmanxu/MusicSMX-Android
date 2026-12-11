@@ -1,3 +1,42 @@
+# MusicSMX 手机版（Android 竖屏）
+
+MusicSMX 的手机版：本地音乐播放器，按 **手机竖屏** 重新排过界面，功能与桌面版 / 平板版一致
+（SAF 选曲库、通知栏播放控制、封面歌词自动补全、元数据修复、歌单、均衡器等）。
+
+- 包名：`cn.sunmanxu.musicsmx.phone`　应用名：MusicSMX 手机版
+- 当前版本：`1.0.0`（versionCode 1）
+- 手机版仓库：<https://github.com/sunmanxu/MusicSMX-Android>（本仓库）
+- 平板 / 横屏版：[sunmanxu/MusicSMX-Android-HD](https://github.com/sunmanxu/MusicSMX-Android-HD)
+- 桌面版：[sunmanxu/MusicSMX](https://github.com/sunmanxu/MusicSMX)
+
+## 与平板版的差异
+
+fork 自平板版，渲染层同源，差异集中在两处：
+
+| 位置 | 作用 |
+| --- | --- |
+| `www/native/android.css` 末尾 `@media (max-width: 600px)` 块 | 手机竖屏的全部布局 / 尺寸 / 间距覆盖（36.x 分段） |
+| `www/native/bridge.js` | 手机专属交互：顶栏键、长按歌曲操作面板、歌单面板、沉浸态、均衡器入口 |
+
+原生侧只改标识：Java 包挪到 `cn.sunmanxu.musicsmx.phone`，`applicationId` / `namespace` / 应用名同步改掉，其余源码相同。
+`www/index.html`、`www/app.js`、`www/style.css` 尽量与平板版保持一致。
+
+## 构建与实测
+
+```powershell
+npm install
+npx cap sync android
+cd android; .\gradlew.bat assembleDebug; cd ..
+```
+
+真机脚本在 `test/`：`build-install.ps1`（构建+装机+启动+开 CDP 转发）、`m-shot.js`（截 WebView 画面）、
+`m-tap.js`（按选择器点/长按）、`m-measure.js`（量几何与越界）、`m-audit.js`（整屏体检）。
+截图与一次性探测脚本不进库（见 `.gitignore`）。
+
+---
+
+> 以下为 fork 时沿用的平板版 README 原文，发布流程与 CI 说明对本仓库同样适用（tag 仍走 `android-v*`）。
+
 # MusicSMX 安卓版（HD / 平板）
 
 MusicSMX 的安卓版：本地音乐播放器，主要给平板（横屏）用。支持 SAF 选曲库、通知栏播放控制、

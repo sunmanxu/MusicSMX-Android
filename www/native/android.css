@@ -42,6 +42,11 @@ html {
    给它 0.3s 一起走，上移和放大就同步了。 */
 .player-full {
   box-sizing: border-box;
+  /* 自带一层不透明实底：海报模式下 style.css 给的是 var(--bg)，
+     而海报模式里的 --bg 是「12% 的透明色」，整页能不能盖住全靠 .pf-bg 那两层海报。
+     只要那两层有一瞬间没盖满（切歌交叉淡入、封面还没算完），后面的歌单就会透出来。
+     这里垫一层实底兜住，透也只透到主题底色，不会看见主页。 */
+  background-color: var(--bg-base, #12141a);
   padding-top: calc(var(--mb-top, env(safe-area-inset-top, 0px)) + var(--mb-extra-top, 0px));
   padding-right: var(--mb-right, env(safe-area-inset-right, 0px));
   padding-bottom: var(--mb-bottom, env(safe-area-inset-bottom, 0px));
@@ -1825,5 +1830,1105 @@ textarea {
     width: auto;
     padding: 0 0 clamp(6px, 1.2vh, 14px) clamp(8px, 2.4vw, 16px);
     background: none;
+  }
+}
+
+/* ==========================================================================
+   36) 手机版适配层（2026-12-11，369×821 / dpr 3.25 实测）
+   断点只认 max-width:600px —— 竖屏手机走这里，横屏 821 宽不进（手机上锁竖屏）。
+   原则：只覆写几何与显隐，不动 DOM 结构，方便以后从 HD 版 cherry-pick。
+   ========================================================================== */
+@media (max-width: 600px) {
+
+  /* ---- 36.1 轨道锁定 ----------------------------------------------------
+     #app 是 grid，单列 auto 轨道被 #topbar 的 min-content（388.8）撑开，
+     于是顶栏/列表/底栏整片比视口宽 20px：齿轮被裁掉 13.8、列表行右缘出屏、
+     打开播放页时 body 还会被自动横滚 6.15px 整页左跳。锁死轨道即全消。 */
+  #app { grid-template-columns: minmax(0, 1fr); }
+
+  /* ---- 36.2 顶栏：五个入口全留，靠收 logo 文字 + 可缩搜索框腾位置 ---- */
+  #topbar { gap: 8px; padding: 0 10px; }
+  #topbar .logo { padding: 0; margin: 0; }
+  #topbar .logo span { display: none; }        /* 只留 26~28px 图标，省 ~72px */
+  #topbar .logo-icon { width: 28px; height: 28px; }
+  #topbar .search-wrap { min-width: 0; max-width: none; padding: 6px 10px; gap: 6px; }
+  #topbar input { min-width: 0; font-size: 13px; }
+  #topbar .sort-wrap { flex-shrink: 0; }
+  #topbar .top-tools { gap: 0; }
+  #topbar .ctl { width: 32px; height: 32px; }
+  #topbar .ctl.ctl-text { width: 32px; padding: 0; }
+
+  /* ---- 36.3 列表底栏 ----------------------------------------------------
+     进度条细线只有 12px 高，伪元素把命中区撑到 28px；rect 不变，拖拽换算不受影响。 */
+  #player #seek { position: relative; }
+  /* 致命细节：::before 就是那条 5px 的轨道本体（带 --bg-elev2 底色）。
+     一旦给它 top:-8/bottom:-8 撑开热区，轨道会整体上移 8px，
+     进度条上方就凭空多出一条横着的灰线（用户看到的「灰色横条」就是它）。
+     所以热区一律交给透明的 ::after，::before 只负责画轨道。 */
+  #player #seek::before {
+    left: 0;
+    right: 0;
+    top: 50%;
+    bottom: auto;
+    transform: translateY(-50%);
+  }
+  #player #seek::after { left: -6px; right: -6px; }
+
+  /* ---- 36.4 播放页（专辑页）精简 ----------------------------------------
+     手机上不需要「添加到歌单 / 播放列表 / 音量组」，底排收成一行：
+     播放模式 · 上一首 · 播放 · 下一首，收藏贴右缘。 */
+  #pf-playlist,
+  #pf-queue,
+  .pf-side-right .pf-vol-wrap { display: none !important; }
+
+  /* 底排改成一条 flex：播放模式 · 上一首 · 播放 · 下一首 · 收藏，整排居中。
+     .pf-side-left 只是那颗 fixed 沉浸键的空壳（宽 0），不占位也不吃间距。 */
+  .pf-controls { position: relative; display: flex; justify-content: center; align-items: center; gap: 0; }
+  .pf-center { gap: 18px; margin-right: 18px; }
+  .pf-side.pf-side-right {
+    position: static;
+    transform: none;
+    padding-right: 0;
+  }
+  .pf-side.pf-side-left { width: 0; margin: 0; padding: 0; gap: 0; overflow: visible; }
+  .pf-ctl { width: 40px; height: 40px; font-size: 19px; }
+  .pf-ctl.pf-play { width: 52px; height: 52px; font-size: 22px; }
+
+  /* 歌名/歌手原来跟封面同宽（150px），长歌名一律 "Love Me Once …" 被砍。
+     封面列放开到满宽，文字区独占一行、居中，19px 能完整显示。 */
+  .pf-cover-col { width: 100%; max-width: 100%; }
+  .pf-metadata, .pf-meta { width: calc(100% - 28px); max-width: none; }
+  #pf-title { font-size: 19px; }
+
+  /* 播放页进度条：本体只有 3px 高，同一套伪元素扩热区（上下各 12px = 27px 命中带） */
+  #pf-seek { position: relative; }
+  #pf-seek::before {
+    content: '';
+    position: absolute;
+    left: 0; right: 0; top: -12px; bottom: -12px;
+  }
+
+  /* ---- 36.5 沉浸态 ------------------------------------------------------ */
+  /* 随机键原来 left: calc(50% - 226px)，369 宽下算成 -41.4，整颗飞出屏幕左边。
+     手机上直接贴左，与 prev 还能留 27px 间隙。 */
+  #player-full.pf-immo .pf-immo-btn#pf-immo-shuffle { left: 14px; }
+  /* 歌词窗口 76% 会压到 .pf-meta（重叠 20px，歌名被歌词盖住），收窄到 68% */
+  #player-full.pf-immo .pf-lyrics-wrap { height: 68%; max-height: 70%; }
+
+  /* ---- 36.6 沉浸入口挪到右上角 ------------------------------------------
+     .pf-bottom 上有 translateY(16px) 的显隐动画，transform 会成为 fixed 的
+     包含块，所以先把这条 transform 关掉（底栏改成纯淡出，手机上没差），
+     按钮才能真正定到屏幕右上角，和左上角返回键对称。 */
+  .pf-bottom { transform: none !important; }
+  #player-full .mb-fs-btn {
+    position: fixed;
+    top: calc(43px + 14px);
+    right: 20px;
+    width: 40px;
+    height: 40px;
+    z-index: 6;
+  }
+  #player-full .mb-fs-btn svg { width: 22px; height: 22px; }
+  /* 沉浸态里这颗键跟着底栏一起淡出（.pf-bottom 的 opacity:0 会成组作用于子树，
+     fixed 也逃不掉），退出沉浸靠点空白或系统返回，与改版前一致。 */
+
+  /* ---- 36.7 小热区补一点 ---- */
+  .ctx-item { padding-top: 11px; padding-bottom: 11px; }
+  #btn-save-settings { height: 36px; }
+  #settings-modal .modal-close,
+  #edit-modal .modal-close { width: 32px; height: 32px; }
+
+  /* ---- 36.8 键盘弹起时弹窗别沉到键盘底下 --------------------------------
+     WebView 键盘是 overlay 模式，innerHeight 不缩，bridge.js 把键盘高度写进 --kb-h：
+     .modal 的高度按「视口 - 键盘」重算，居中的弹窗自然整体上移，底部按钮回到可见区。 */
+  .modal { height: calc(100% - var(--kb-h, 0px)); }
+  html.kb-open .modal { padding-top: 46px; box-sizing: border-box; }
+  .modal .modal-box { max-height: calc(100% - 16px); }
+
+  /* 播放页里那条贴在左边的小灰条（样式化的 ::-webkit-scrollbar thumb）在竖屏
+     看着像根多余的竖线，播放页内直接把滚动条收掉。 */
+  #player-full::-webkit-scrollbar,
+  #player-full *::-webkit-scrollbar { width: 0 !important; height: 0 !important; }
+
+  /* ---- 36.10 播放键严格居中 + 首页底栏极简 ------------------------------
+     专辑页底排（改前 play 中心 175.6、屏中 184.5，差 8.9px）：流里只留
+     上一首/播放/下一首 三颗，播放键自然压在中线上；播放模式抽到左端、收藏抽到
+     右端，都用绝对定位，不再参与居中计算。沉浸态那边 #pf-immo-ctl 本来就是
+     flex 居中 + 随机键绝对定位，play 实测 184.6 已经在中线，不用动。 */
+  .pf-controls { position: static; row-gap: 0; }
+  .pf-center {
+    position: static;
+    width: 100%;
+    justify-self: stretch;
+    justify-content: center;
+    margin: 0;
+    gap: 18px;
+  }
+  /* bridge.js 在底排尾部插了一个 visibility:hidden 的 mb-pf-spacer（桌面版配重用），
+     它自己不占宽，但在 flex 里白吃一个 18px 的 gap —— prev/play/next 整组被顶左 9px。 */
+  #mb-pf-spacer { display: none !important; }
+  /* 模式键贴左端、收藏贴右端：都以 .pf-bottom 的 padding box 为基准，
+     left/right 14 = 离屏幕边 14，bottom 26 = 和播放键同一条水平线
+     （底排 52 高、按钮 40 高，(52-40)/2 + padding-bottom 20 = 26）。 */
+  #pf-mode {
+    position: absolute;
+    left: 14px;
+    right: auto;
+    top: auto;
+    bottom: 26px;
+    transform: none;
+  }
+  .pf-controls .pf-side.pf-side-right {
+    position: absolute;
+    left: auto;
+    right: 14px;
+    top: auto;
+    bottom: 26px;
+    transform: none;
+    grid-row: 1;
+  }
+
+  /* 首页页脚同样是「只留能用的」：封面缩略图、播放列表、均衡器、整块音量区
+     （歌词 / 桌面歌词 / 静音 / 音量滑条）全部收掉，剩 播放模式 / 上一首 / 播放 /
+     下一首 / 收藏 + 进度条。播放列表入口去掉后抽屉也就进不去了。 */
+  /* 封面缩略图去掉，但那个位置是**唯一的播放页入口**（app.js: $('cover').click →
+     openPlayerFull），整块藏了就没法进专辑页了。所以留一个 32px 的小方块，内容换成
+     向上的箭头，当"展开播放页"的按钮用，图不显示。 */
+  #player .now {
+    position: absolute;
+    left: 10px;
+    top: 50%;
+    transform: translateY(-50%);
+  }
+  /* .now 抽成绝对定位后不再占格，.controls 会自动落到第 1 列（列宽被压成内容宽，
+     整排跟着左移）。显式让它跨满整行，进度条和按钮都以屏幕中线为准。 */
+  #player .controls { grid-column: 1 / -1; }
+  #player .now #cover {
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    width: 32px !important;
+    height: 32px !important;
+    border-radius: 8px !important;
+    background: rgba(255, 255, 255, 0.07) !important;
+    box-shadow: none !important;
+  }
+  #player .now #cover img,
+  #player .now #cover .cover-fallback { display: none; }
+  #player .now #cover::after {
+    content: "";
+    width: 9px;
+    height: 9px;
+    margin-top: 3px;
+    border-left: 2px solid rgba(255, 255, 255, 0.62);
+    border-top: 2px solid rgba(255, 255, 255, 0.62);
+    transform: rotate(45deg);
+  }
+  #player #btn-queue,
+  #player #btn-eq,
+  #player .vol { display: none; }
+  /* 5 颗键原本是 justify-content:flex-end 贴着右端排（play 中心 205，屏中 184.5），
+     改居中后 play 正好压在屏幕中线上。左右各两颗等宽，天然对称。 */
+  #player .btns { justify-content: center; }
+  /* 进度条挪到播放键**上方**：.controls 本来是按 DOM 顺序（按钮在上、进度条在下）竖排，
+     column-reverse 直接对调，进度条的左右留白跟着一起走。 */
+  #player .controls { flex-direction: column-reverse; gap: 10px; }
+  /* 桌面版靠 .btns::before 这个 36px 隐形配重让播放键居中（补左边多出来的那颗），
+     手机上它是死重：左端白占 36px 把整排往右顶，play 中心从 185 跑到 205。 */
+  #player .btns::before { display: none; }
+
+  /* ---- 36.9 「检查更新」整段收掉 ----------------------------------------
+     bridge.js 里 ANDROID_REPO_URL 指向平板 HD 仓库（MusicSMX-Android-HD），
+     手机版点了会下到平板包，装上去包名冲突/版本错乱。这里连按钮带说明一起藏，
+     等以后有了手机版自己的 release 再来开。 */
+  #btn-check-update,
+  #mb-update-line { display: none !important; }
+
+  /* ---- 36.11 设置面板里的小控件补齐热区 ----------------------------------
+     底部「清空封面歌词 / 清空缩略图 / 全部清空」「暂停」这几个 .btn.small 只有 26px 高，
+     复选框 15px，手指点不准。统一抬到 34 / 22。 */
+  #settings-modal .btn.small,
+  #settings-modal #mb-warm-btn {
+    min-height: 34px;
+    padding-left: 12px;
+    padding-right: 12px;
+  }
+  #settings-modal input[type="checkbox"] {
+    width: 26px !important;
+    height: 26px !important;
+  }
+  #settings-modal .settings-check-line { min-height: 40px; }
+
+  /* ---- 36.12 弹窗内容兜底：内容再多也不许顶出屏幕 ------------------------
+     .modal-box 是 flex 竖排，head / body / foot 三段；给 body 上滚动，
+     长内容（同步源、歌单来源、均衡器）在里面滚，底部按钮永远留在可视区。 */
+  .modal .modal-body {
+    overflow-y: auto;
+    -webkit-overflow-scrolling: touch;
+    min-height: 0;
+  }
+  .modal .modal-box { width: calc(100vw - 24px); max-width: 480px; }
+
+  /* ---- 36.13 还有几个 26px / 17px 的小件 ---------------------------------
+     弹窗右上角 ✕ 只有 26，删除确认里的复选框 16，搜索输入框本体 17 高
+     （视觉靠外层撑高，但命中判定在 input 自己身上）。一起抬到能点的大小。 */
+  .modal .modal-close { width: 32px; height: 32px; }
+  .modal input[type="checkbox"] { width: 22px !important; height: 22px !important; }
+  #search { min-height: 34px; height: 100%; box-sizing: border-box; }
+
+  /* ---- 36.14 首页细修：搜索框收进顶栏 / 去掉灰条 / 封面回圆图 ------------
+     顶栏高 42，原来的搜索框 47.8 高（padding 6 + input 34 + 边框），上下各溢出
+     3 像素，看着就是"框跑到界面外面去了"。改成 38 高、内边距归零、input 撑满。 */
+  .search-wrap {
+    height: 38px !important;
+    min-height: 0 !important;
+    padding: 0 10px !important;
+    box-sizing: border-box;
+  }
+  .search-wrap #search { min-height: 0; height: 100%; }
+
+  /* 页脚顶边那条 0.9px 的 rgba 白线，在深色背景上就是一道灰横条，去掉；
+     另外原版给页脚挂了 box-shadow: 0 -4px 20px rgba(0,0,0,.35)，在纯深色列表上
+     会渲染成一条更黑的横向过渡带，看着还是"一条横线"，一并关掉。 */
+  #player {
+    border-top: none !important;
+    box-shadow: none !important;
+  }
+
+  /* 左下角换回专辑封面，圆形、36px、离左边 16（之前那个箭头方块撤掉）。
+     原来的 top:44px + translateY(-18px) 是按 32px 方块算的，换成 36px 圆图后
+     会比中间那排按钮高出一截，改成贴底定位，和播放键同一条水平中线。 */
+  #player .now {
+    left: 16px;
+    top: auto !important;
+    bottom: 14px !important;
+    transform: none !important;
+  }
+  #player .now #cover {
+    width: 36px !important;
+    height: 36px !important;
+    border-radius: 50% !important;
+    overflow: hidden;
+    background: rgba(255, 255, 255, 0.07) !important;
+    box-shadow: none !important;
+  }
+  #player .now #cover img,
+  #player .now #cover .cover-fallback { display: flex !important; }
+  #player .now #cover img { width: 100%; height: 100%; object-fit: cover; display: block !important; }
+  #player .now #cover::after { display: none !important; }
+
+  /* ---- 36.15 专辑页：封面收小上提，歌词开关挪到封面右边 ------------------
+     原来 .pf-lyrics-toolbar 横着占满一行（40px 高）压在歌名和歌词之间，
+     歌词区从 y=361 才开始。改成绝对定位竖排贴到封面右侧那块空白里，
+     歌词区直接顶上来，竖直方向多出 40px。 */
+  #player-full:not(.pf-immo) .pf-cover-col {
+    --pf-cover-size: min(122px, 17vh);
+    margin-top: -8px;
+  }
+  /* 注意：§15（第 468 行）把这条工具栏按成了 position:static !important、42px 高，
+     所以下面几条必须同样带 !important 才压得住。 */
+  #player-full:not(.pf-immo) .pf-lyrics-wrap { position: static !important; }
+  #player-full:not(.pf-immo) .pf-lyrics-toolbar {
+    position: absolute !important;
+    top: -4px !important;
+    right: 14px !important;
+    left: auto !important;
+    width: auto !important;
+    height: auto !important;
+    min-height: 0 !important;
+    padding: 0 !important;
+    flex-direction: column !important;
+    align-items: flex-end !important;
+    gap: 6px !important;
+    z-index: 3 !important;
+  }
+  #player-full:not(.pf-immo) .pf-lyrics-modes {
+    flex-direction: column !important;
+    align-items: flex-end !important;
+    gap: 6px !important;
+  }
+  #player-full:not(.pf-immo) .pf-lyrics-toolbar button {
+    min-height: 30px !important;
+    padding: 0 10px !important;
+    font-size: 12px !important;
+  }
+
+  /* ---- 36.16 沉浸态右手补一颗收藏，跟左边那颗随机左右对称 ---------------
+     它是绝对定位的，不参与 .pf-immo-btn 那排的流，播放键中线一点不受影响。 */
+  #player-full.pf-immo .pf-immo-btn#pf-immo-fav {
+    position: absolute;
+    right: 14px;
+    left: auto;
+    top: 50%;
+    transform: translateY(-50%);
+    border-color: transparent;
+    background: transparent;
+    opacity: 0.38;
+  }
+  #player-full.pf-immo .pf-immo-btn#pf-immo-fav:active {
+    transform: translateY(-50%) scale(0.9);
+    opacity: 0.8;
+  }
+  #player-full.pf-immo .pf-immo-btn#pf-immo-fav.on {
+    color: #ff7a45;
+    opacity: 0.9;
+    border-color: transparent;
+    background: transparent;
+  }
+  #player-full.pf-immo .pf-immo-btn#pf-immo-fav.on svg { fill: currentColor; }
+  #player-full.pf-immo .pf-immo-btn#pf-immo-fav svg { width: 22px; height: 22px; }
+
+  /* 歌名下面「歌手 · 专辑」两个点击热区太矮（实测 20px），补到 28 */
+  .pf-meta-sub #pf-artist,
+  .pf-meta-sub #pf-album { min-height: 28px; padding: 4px 2px; }
+  .modal input[type="checkbox"] { width: 26px; height: 26px; }
+
+  /* ---- 36.17 歌词开关收进「译」：原文/翻译/逐字那三个 chip 整块下线 ------
+     手机版只留一个「译」字钮，摆在原来「喜欢」的位置；
+     原文常显、逐字常开（用户要求不给关），翻译默认关，点「译」才出第二列。 */
+  .pf-lyrics-toolbar { display: none !important; }
+
+  /* 翻译切成单列后，把列头（原文/翻译）也收掉，歌词区更干净 */
+  .pf-lyric-head-row { display: none !important; }
+
+  /* 专辑页「喜欢」让位给「译」（bridge.js 已经把 #pf-fav 藏了，这里兜底 + 给新钮做样子） */
+  #player-full #pf-fav { display: none !important; }
+  #player-full .mb-trans-btn {
+    width: 40px;
+    height: 40px;
+    flex-shrink: 0;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    border: none;
+    border-radius: 50%;
+    background: transparent;
+    color: rgba(255, 255, 255, 0.72);
+    font-size: 15px;
+    font-weight: 500;
+    line-height: 1;
+    cursor: pointer;
+    transition: color 0.16s ease, background 0.16s ease;
+  }
+  /* 「开启时稍微亮一点」：只提亮 + 一层极淡的圆底，不上橙色 */
+  #player-full .mb-trans-btn.on {
+    color: rgba(255, 255, 255, 0.96);
+    background: rgba(255, 255, 255, 0.08);
+  }
+  #player-full .mb-trans-btn:active { background: rgba(255, 255, 255, 0.14); }
+
+  /* ---- 36.18 沉浸态顶部黑条 ----------------------------------------------
+     #player-full 给状态栏留了 padding-top（--mb-top，实测 43px），而沉浸态的
+     封面层是按 inset:0 铺的 —— 只铺到 padding box，顶上 43px 露的是纯背景色，
+     看起来就是一条黑带。把封面层向上顶一个状态栏高度，铺满整屏。 */
+  #player-full.pf-immo .pf-cover-col {
+    top: calc(-1 * (var(--mb-top, 0px) + var(--mb-extra-top, 0px)));
+  }
+
+  /* ---- 36.19 沉浸键补圆底：和左上角返回键同尺寸、同底色 ---------------- */
+  #player-full .mb-fs-btn {
+    width: 40px;
+    height: 40px;
+    border: none;
+    border-radius: 50%;
+    background: rgba(255, 255, 255, 0.1);
+    color: #fff;
+  }
+  #player-full .mb-fs-btn:hover,
+  #player-full .mb-fs-btn.on {
+    background: rgba(255, 255, 255, 0.24);
+    color: #fff;
+  }
+  #player-full .mb-fs-btn svg { width: 20px; height: 20px; }
+
+  /* ---- 36.20 歌词首尾别留白 + 触摸端不留 hover 残影 --------------------
+     ① .pf-lyrics 的 ::before / ::after 原本各占 45% 高，好让第一句和最后一句
+        都能滚到正中间。代价就是「一开播第一句就蹲在屏幕下半截」，最后几句又整
+        体偏上。手机竖屏第一眼应该是满屏歌词，所以收窄成 12% / 10%：开头从顶上
+        铺下来，播到三四段自然进入居中跟随，结尾贴底。
+     ② 触摸屏没有 hover，可 WebView 会把最后一指停留的 :hover 一直挂着：
+        上一首/下一首点完留一圈白底（.pf-ctl:hover 的 rgba(255,255,255,.15) +
+        scale(1.1)），歌词按住不放那一行就一直白着（.pf-lyric-line:hover 的 .7 白）。
+        手机端把这两条 hover 全部掐掉，只保留按下时的 :active 反馈。 */
+  #pf-lyrics::before { height: 12% !important; }
+  #pf-lyrics::after { height: 10% !important; }
+
+  #player-full .pf-ctl:hover {
+    background: transparent !important;
+    color: rgba(255, 255, 255, 0.8) !important;
+    transform: none !important;
+  }
+  #player-full .pf-ctl.pf-play:hover {
+    background: #fff !important;
+    color: #222 !important;
+    transform: none !important;
+  }
+  /* 「译」开着的时候要保住它自己那点淡淡的高亮，别被上面的 hover 规则抹平 */
+  #player-full .mb-trans-btn.on:hover {
+    background: rgba(255, 255, 255, 0.08) !important;
+    color: rgba(255, 255, 255, 0.96) !important;
+  }
+  /* 循环/单曲这些「有状态」的键本身是灰的，hover 别把它提亮成白色 */
+  #player-full .pf-ctl.mode-on:hover { color: var(--text-dim) !important; }
+  /* 沉浸键本来就有一层 0.1 的圆底，别被上面那条 hover 的 transparent 抹掉 */
+  #player-full .pf-ctl.mb-fs-btn:hover { background: rgba(255, 255, 255, 0.1) !important; }
+  /* 点过的按钮别留焦点描边 */
+  #player-full .pf-ctl:focus { outline: none; }
+  /* 按下反馈放在 hover 之后，否则会被上面那条 !important 的 none 压掉 */
+  #player-full .pf-ctl:active { transform: scale(0.95) !important; }
+
+  /* 歌词行：按住不许变白，只有真正的「当前行」才亮 */
+  #player-full .pf-lyric-line:hover,
+  #player-full .pf-lyric-row:hover { color: inherit; }
+  #player-full .pf-lyric-line:not(.active):hover { color: rgba(255, 255, 255, 0.34) !important; }
+  #player-full .pf-lyric-row:not(.active):hover .pf-lyric-text { color: rgba(255, 255, 255, 0.34) !important; }
+
+  /* ---- 36.21 常驻列表也别留 hover 底 --------------------------------
+     同一台机器上，WebView 会把最后一指的 :hover 一直挂着。歌曲行、导航项这几
+     类点完还留在屏幕上的元素，点过之后就会一直亮着一条灰底，而手机根本没有
+     鼠标悬停这回事。这里统一抹平，选中/播放中的状态由 .active / .playing 自己管。 */
+  .track-row:not(.active):not(.playing):hover,
+  .nav-item:not(.active):hover,
+  .queue-item:not(.active):not(.playing):hover,
+  .radio-list-item:not(.active):not(.playing):hover,
+  .folder-item:not(.active):hover,
+  .pl-src-btn:not(.active):hover {
+    background: transparent !important;
+  }
+  .btn:hover,
+  .float-btn:hover { filter: none !important; }
+
+  /* ---- 36.22 首页底栏照搬专辑页 + 列表接缝磨砂 --------------------------
+     专辑页底排的实测值：整块 112 高，进度条 26~343（y=722），上一首 101、播放键
+     159（52×52）、下一首 229、最右一颗 315，三颗 40×40 都落在 y=756、底部距屏 20。
+     首页原来是自己一套（36/44，五颗挤在 83~287），两页来回切按钮位置会跳。
+     这里按专辑页的数值把底栏重排一遍，左端 0~54 的空白正好放圆形封面缩略图；
+     播放模式键（#btn-mode）在首页撤掉，同一颗在专辑页里还在，功能不丢。
+     顶上再压一条 44px 的磨砂渐变带：歌曲列表滚到底栏边时会被糊掉，不再硬切。 */
+  #player {
+    height: 112px !important;
+    padding: 0 !important;
+    grid-template-columns: 1fr !important;
+  }
+  #player .controls {
+    position: absolute;
+    inset: 0;
+    display: block;
+    height: auto;
+    padding: 0;
+  }
+  #player .seek {
+    position: absolute !important;
+    left: 26px !important;
+    right: 26px !important;
+    top: 13px;
+    width: auto !important;
+    height: 16px;
+    margin: 0;
+  }
+  #player .btns {
+    position: absolute;
+    left: 0;
+    right: 0;
+    bottom: 20px;
+    display: block;
+    height: 52px;
+  }
+  #player #btn-prev,
+  #player #btn-next,
+  #player #mb-fav {
+    position: absolute;
+    top: 6px;
+    width: 40px !important;
+    height: 40px !important;
+  }
+  #player #btn-prev { left: 101px; }
+  #player #btn-next { left: 229px; }
+  #player #mb-fav { left: 315px; }
+  #player #btn-play {
+    position: absolute;
+    left: 159px;
+    top: 0;
+    width: 52px !important;
+    height: 52px !important;
+    /* 专辑页那颗是白底深色图标，首页原来是自己套主题橙 + 外发光。
+       两页来回切颜色对不上，这里统一成专辑页的白圆。 */
+    background: #fff !important;
+    color: #1a1d26 !important;
+    /* 专辑页那颗带一层 0 6px 20px 的白色柔光，首页照抄，不然切页面时像换了颗键 */
+    box-shadow: 0 6px 20px rgba(255, 255, 255, 0.25) !important;
+  }
+  /* 循环模式键在首页让位给封面，专辑页里那颗还在 */
+  #player #btn-mode { display: none !important; }
+  /* 圆形封面：40 直径，和 40 高的按钮同一条中线（709+47=756） */
+  #player .now {
+    left: 14px !important;
+    top: 46px !important;
+    bottom: auto !important;
+    width: 40px;
+    transform: none !important;
+    overflow: hidden;
+  }
+  #player .now #cover {
+    width: 40px !important;
+    height: 40px !important;
+    border-radius: 50% !important;
+  }
+  #player .now .now-text { display: none !important; }
+
+  /* 接缝磨砂：贴在底栏上沿外侧 44px，从上往下越来越实，把列表尾巴糊掉。
+     用 --bg-elev-base 的实色（#1a1d26）收尾，和底栏本体的背景严丝合缝。 */
+  #player::before {
+    content: "";
+    position: absolute;
+    left: 0;
+    right: 0;
+    bottom: 100%;
+    height: 44px;
+    pointer-events: none;
+    background: linear-gradient(180deg,
+      rgba(26, 29, 38, 0) 0%,
+      rgba(26, 29, 38, 0.5) 52%,
+      #1a1d26 100%);
+    -webkit-backdrop-filter: blur(10px);
+    backdrop-filter: blur(10px);
+    -webkit-mask-image: linear-gradient(180deg, rgba(0, 0, 0, 0) 0%, rgba(0, 0, 0, 1) 100%);
+    mask-image: linear-gradient(180deg, rgba(0, 0, 0, 0) 0%, rgba(0, 0, 0, 1) 100%);
+    z-index: 1;
+  }
+
+  /* ---- 36.23 首页补「随机 / 译」，专辑页脚左端变返回 --------------------
+     ① 36.22 把 .btns 铺成了 0~369 全宽的绝对定位块。它是透明的，可照样吃点击，
+        左下角那颗圆形封面（y 756 起）正落在它的 750~802 里，所以点了没反应。
+        容器 pointer-events 关掉，只让里面的按钮自己接。
+     ② 圆封面(14~54) 到 上一首(101) 之间只有 47px，塞 40px 的键两边只剩 3px，
+        所以新增的两颗用 36、上下各让 2px，留出 5~6px 呼吸。
+     ③ 专辑页左端那颗模式键换成返回箭头：入口就是同一颗圆图，「点进去 → 变成返回」。
+        左上角那颗 pf-close 一并撤掉。 */
+  #player .btns { pointer-events: none; }
+  #player .btns > button { pointer-events: auto; }
+  #player .now { z-index: 2; }
+
+  #mb-home-shuffle,
+  #mb-home-trans {
+    position: absolute;
+    top: 8px;
+    width: 36px;
+    height: 36px;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    padding: 0;
+    border: none;
+    border-radius: 50%;
+    background: transparent;
+    color: rgba(255, 255, 255, 0.8);
+  }
+  #mb-home-shuffle { left: 60px; }
+  #mb-home-trans { left: 275px; font-size: 13px; }
+  #mb-home-shuffle svg { width: 19px; height: 19px; }
+  #mb-home-shuffle.on,
+  #mb-home-trans.on { color: rgba(255, 255, 255, 0.96); }
+
+  /* 专辑页左端：模式键让位给返回 */
+  #player-full #pf-mode { display: none !important; }
+  #player-full #mb-pf-back {
+    position: absolute;
+    left: 14px;
+    bottom: 26px;
+    width: 40px;
+    height: 40px;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    padding: 0;
+    border: none;
+    border-radius: 50%;
+    background: transparent;
+    color: rgba(255, 255, 255, 0.8);
+  }
+  #player-full #mb-pf-back svg { width: 22px; height: 22px; }
+  /* 底排左端已经有返回了，左上角那颗撤掉 */
+  #player-full #pf-close { display: none !important; }
+
+  /* ---- 36.24 开关类小键的「开」态再提一档 --------------------------------
+     36.23 里 #mb-home-shuffle / #mb-home-trans 的 on 只到 0.96，和默认 0.80
+     只差 20%，真机上远看看不出开没开。两页统一：默认 0.72（和专辑页那颗译
+     同值），开了给纯白 + 一层极淡光晕，不上主题色。 */
+  #mb-home-trans { color: rgba(255, 255, 255, 0.72); }
+  #mb-home-shuffle.on,
+  #mb-home-trans.on,
+  #player-full .mb-trans-btn.on {
+    color: #fff;
+    text-shadow: 0 0 10px rgba(255, 255, 255, 0.45);
+  }
+  #mb-home-shuffle.on svg { filter: drop-shadow(0 0 7px rgba(255, 255, 255, 0.5)); }
+
+  /* ---- 36.25 两页底排同一套七格 + 接缝改「内容渐隐」+ 播放键走主题色 ----
+     ① 用户：「海报页面的按钮跟主页面保持一致，缺随机和喜欢，大小/图案/透明度
+        都要一样，除了那个海报圆形按钮」。于是两页都用绝对定位摆同一组坐标，
+        左端那格除外（首页是圆封面、专辑页是返回箭头）。
+        可用区 369、左右各留 14 → 341；七格宽度 40+36+40+52+40+36+40 = 284，
+        六道缝均分 9.5，播放键中心正好落在 184.5（屏中）。
+     ② 「上一首/下一首再往播放键靠一下」：缝从 18 收到 9.5。
+     ③ 「点一下上一首会遗留一个白色的底」：.ctl:hover 的 --hover
+        rgba(255,255,255,.05) 在触屏抬手后一直挂着，这里掐掉。
+     ④ 「播放条的白色改主题色，跟着主题变」：两页同一个 var(--accent) 底 +
+        白图标 + 同色微光；主题色浅的时候图标靠一层极淡投影保住轮廓。
+     ⑤ 「上方那条奇怪的渐变去掉，改成越靠近播放条越透明」：撕掉 36.22 的
+        44px 磨砂带，改给 #track-list 底部挂 mask 渐隐，列表自己化进去。 */
+
+  /* ① 容器：两页都变成「整块 112 高的绝对定位画布」，坐标才有可比性 */
+  #player .btns { position: absolute; inset: 0; height: auto; display: block; }
+  /* 底排里的东西全部脱流之后 .pf-bottom 只剩进度条那 59.5 高，
+     按钮虽然还落在同一条线上，但依赖「盒底正好在屏底」这个巧合，锁死 112 更稳。 */
+  #player-full .pf-bottom { height: 112px !important; box-sizing: border-box; }
+  .pf-center { position: absolute; inset: 0; display: block; pointer-events: none; }
+  .pf-center > button { pointer-events: auto; }
+  /* 「译」挂在 .pf-side-right 里，那个盒子自己也是绝对定位（right:14 bottom:26），
+     不铺满的话 left:269.5 会从它自己的左边缘算，直接飞到屏幕外（实测 624.7）。
+     铺满并把命中收回去；里面真正要点的只有那颗「译」。 */
+  .pf-controls .pf-side.pf-side-right {
+    position: absolute;
+    inset: 0;
+    display: block;
+    padding: 0;
+    margin: 0;
+    pointer-events: none;
+    transform: none;
+  }
+  .pf-side-right > button { pointer-events: auto; }
+
+  /* 40 直径那一档：上一首 / 下一首 / 喜欢 / 返回 */
+  #player #btn-prev,
+  #player-full #pf-prev,
+  #player #btn-next,
+  #player-full #pf-next,
+  #player #mb-fav,
+  #player-full #mb-pf-fav,
+  #player-full #mb-pf-back {
+    position: absolute;
+    top: auto !important;
+    bottom: 26px;
+    width: 40px !important;
+    height: 40px !important;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    padding: 0;
+    border: none;
+    border-radius: 50%;
+    background: transparent;
+    box-shadow: none;
+    color: rgba(255, 255, 255, 0.8);
+  }
+  #player #btn-prev, #player-full #pf-prev { left: 109px; }
+  #player #btn-next, #player-full #pf-next { left: 220px; }
+  #player #mb-fav,   #player-full #mb-pf-fav { left: 315px; }
+  /* 两页同一个个图标尺寸（原来首页 22、专辑页 1em=19，来回切能看出大小差） */
+  #player #btn-prev svg, #player-full #pf-prev svg,
+  #player #btn-next svg, #player-full #pf-next svg { width: 22px !important; height: 22px !important; }
+
+  /* 播放键：52 直径，主题色 */
+  #player #btn-play,
+  #player-full #pf-play {
+    position: absolute;
+    top: auto !important;
+    bottom: 20px;
+    left: 158.5px;
+    width: 52px !important;
+    height: 52px !important;
+    background: var(--accent) !important;
+    color: #fff !important;
+    box-shadow: 0 4px 16px color-mix(in srgb, var(--accent) 38%, transparent) !important;
+    transition: transform 0.16s ease, background 0.2s ease;
+  }
+  #player #btn-play svg,
+  #player-full #pf-play svg {
+    width: 26px !important;
+    height: 26px !important;
+    filter: drop-shadow(0 1px 2px rgba(0, 0, 0, 0.35));
+  }
+  /* hover/active 一律回到主题色：原来专辑页那条 :hover 会把圆刷回白色 */
+  #player #btn-play:hover, #player #btn-play:active,
+  #player-full #pf-play:hover, #player-full #pf-play:active {
+    background: var(--accent) !important;
+    color: #fff !important;
+    filter: none !important;
+    box-shadow: 0 4px 16px color-mix(in srgb, var(--accent) 38%, transparent) !important;
+  }
+  #player #btn-play:active, #player-full #pf-play:active { transform: scale(0.95); }
+
+  /* 36 直径那一档：随机 / 译（两页同一份尺寸、字号、颜色） */
+  #player #mb-home-shuffle,
+  #player-full #mb-pf-shuffle,
+  #player #mb-home-trans,
+  #player-full #mb-trans-btn {
+    position: absolute;
+    top: auto !important;
+    bottom: 28px;
+    width: 36px !important;
+    height: 36px !important;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    padding: 0;
+    border: none;
+    border-radius: 50%;
+    background: transparent;
+    box-shadow: none;
+    color: rgba(255, 255, 255, 0.72);
+    font-size: 13px !important;
+    font-weight: 500;
+    line-height: 1;
+  }
+  #player #mb-home-shuffle, #player-full #mb-pf-shuffle { left: 63.5px; }
+  #player #mb-home-trans,   #player-full #mb-trans-btn { left: 269.5px; }
+  #player #mb-home-shuffle svg,
+  #player-full #mb-pf-shuffle svg { width: 19px; height: 19px; }
+  /* 开态：两页同一条。注意上面基础规则带了两个 id，这里必须同权重压回来，
+     否则 .on 会被基础色的 .72 盖住（真机上就是「点了不亮」） */
+  #player #mb-home-shuffle.on,
+  #player-full #mb-pf-shuffle.on,
+  #player #mb-home-trans.on,
+  #player-full #mb-trans-btn.on {
+    color: #fff;
+    text-shadow: 0 0 10px rgba(255, 255, 255, 0.45);
+  }
+  #player #mb-home-shuffle.on svg,
+  #player-full #mb-pf-shuffle.on svg { filter: drop-shadow(0 0 7px rgba(255, 255, 255, 0.5)); }
+  /* 收藏开着：跟首页 #mb-fav 一样只换填充，不换颜色 */
+  #player-full #mb-pf-fav svg { width: 18px; height: 18px; }
+
+  /* 左端那格：首页圆封面 / 专辑页返回，同一条水平线 */
+  #player .now {
+    left: 14px !important;
+    top: auto !important;
+    bottom: 26px !important;
+    width: 40px;
+    /* .now 本体是「40 封面 + 隐藏的歌名行」的 flex 盒，高度比 40 大，
+       不锁死的话封面会站到上一行去（实测高 10px）。
+       注意 36.22 那条 bottom:auto!important 必须同样带 !important 才压得住。 */
+    height: 40px !important;
+    align-items: center !important;
+    z-index: 2;
+  }
+
+  /* ③ 触屏留着 :hover 的白色圆底 —— 首页那一排点完就挂在那儿，掐掉 */
+  #player .btns .ctl:hover,
+  #player .btns button:hover,
+  #player #mb-fav:hover,
+  #player-full #mb-pf-fav:hover {
+    background: transparent !important;
+    color: rgba(255, 255, 255, 0.8) !important;
+    filter: none !important;
+    transform: none !important;
+  }
+  #player .btns .ctl:active { transform: scale(0.92); }
+  #player .btns button:focus,
+  #player-full #mb-pf-fav:focus,
+  #player-full #mb-pf-shuffle:focus { outline: none; }
+
+  /* ---- 36.26 列表去序号 + 顶栏「＋ / 歌单」+ 搜索框再收一档 ----------------
+     ① 用户：「去掉歌单列表里的序列号」。行原先是 [封面36][序号26][歌名…]，
+        序号文字藏掉，26px 的条收成 14px 只留给「正在播放」那三根小跳条
+        （当前行本来也不显示数字，只显示跳条），歌名整体左移 12px。
+     ② 顶栏塞进「＋（添加音乐文件夹）」和「歌单」两颗之后，搜索框从 ~161 收到
+        ~111，再压一点字号让「搜索」占位不挤。 */
+  .track-row {
+    grid-template-columns: 36px 14px fit-content(150px) minmax(0, 1fr) !important;
+    column-gap: 10px !important;
+  }
+  .track-row .t-index { grid-column: 2 !important; }
+  .track-row .t-index .idx-num { display: none !important; }
+  .track-row .t-index .eq { width: 14px; gap: 1.2px; }
+  .track-row .t-index .eq i { width: 2.6px; }
+  .track-row .t-title { grid-column: 3 / span 2 !important; }
+  .track-row .t-artist { grid-column: 3 !important; }
+  .track-row .t-album { grid-column: 4 !important; max-width: 52%; }
+  /* 长按加歌单：别让 WebView 顺手选中歌名文字 / 弹原生长按菜单 */
+  .track-row, .track-row * {
+    -webkit-user-select: none;
+    user-select: none;
+    -webkit-touch-callout: none;
+  }
+
+  /* ---- 36.26b 顶栏：＋ 并进工具后重排 -----------------------------------
+     第三轮十三版：顶栏那颗独立「＋」撤掉（功能进工具菜单第一项），工具键外壳换成
+     加号外观。于是工具区回到 4 颗，搜索框本该回涨到 143px —— 用户要的是短搜索框，
+     所以锁 126，空出来的 17px 交给 .sort-wrap 的 margin-left:auto，让「排序 + 图标组」
+     整体贴右，视觉上还多出一点呼吸。 */
+  #topbar { gap: 6px; }
+  #topbar #search { font-size: 12.5px; }
+  #topbar .search-wrap { flex: 0 1 126px; max-width: 126px; }
+  #topbar .sort-wrap { margin-left: auto; }
+  #topbar #btn-batch svg { width: 18px; height: 18px; }
+  #mb-pl-btn svg { width: 17px; height: 17px; }
+  #mb-pl-btn { position: relative; }
+  #mb-pl-btn.on { color: var(--accent); }
+  #mb-pl-btn.on::after {
+    content: "";
+    position: absolute;
+    right: 4px;
+    bottom: 4px;
+    width: 5px;
+    height: 5px;
+    border-radius: 50%;
+    background: var(--accent);
+  }
+
+  /* ---- 36.26c 工具菜单改成整条下拉，绝不出屏 -----------------------------
+     桌面版 .batch-menu 是「right:0 + min-width:280」贴着按钮长出来的：
+     手机上按钮离右缘只剩 10px 时，菜单左边缘会跑到 -49，整块被裁掉一半。
+     手机上一律改成「顶栏下面一条通栏抽屉」：左右各留 10、宽自动，多长都不出屏。 */
+  #topbar .batch-menu {
+    position: fixed;
+    top: 84px;
+    left: 10px;
+    right: 10px;
+    width: auto;
+    min-width: 0;
+    max-width: none;
+    max-height: calc(100vh - 220px);
+    overflow-y: auto;
+    overscroll-behavior: contain;
+    z-index: 1200;
+  }
+  #topbar .batch-menu .batch-item { padding: 12px 10px; }
+
+  /* ---- 36.27 歌单面板（点顶栏歌单键弹出，选一个即筛出该歌单的歌） ---- */
+  #mb-pl-sheet {
+    position: fixed;
+    left: 8px;
+    right: 8px;
+    bottom: 122px;
+    max-height: 52vh;
+    overflow-y: auto;
+    overscroll-behavior: contain;
+    background: var(--bg-elev2, #222633);
+    border: 1px solid var(--border, rgba(255, 255, 255, 0.07));
+    border-radius: 16px;
+    box-shadow: 0 14px 44px rgba(0, 0, 0, 0.6);
+    -webkit-backdrop-filter: blur(18px);
+    backdrop-filter: blur(18px);
+    z-index: 900;
+    padding: 4px 0 6px;
+  }
+  #mb-pl-sheet .mb-pl-head {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    padding: 10px 14px 8px;
+    font-size: 12px;
+    letter-spacing: 0.5px;
+    color: var(--text-dim, #8b90a0);
+    text-transform: uppercase;
+  }
+  #mb-pl-sheet .mb-pl-x {
+    width: 28px;
+    height: 28px;
+    border: none;
+    border-radius: 50%;
+    background: transparent;
+    color: var(--text-dim, #8b90a0);
+    font-size: 18px;
+    line-height: 1;
+    padding: 0;
+  }
+  #mb-pl-sheet .mb-pl-row {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    min-height: 44px;
+    padding: 0 14px;
+    width: 100%;
+    box-sizing: border-box;
+    border: none;
+    font-family: inherit;
+    text-align: left;
+    font-size: 14px;
+    color: var(--text, #e8eaf0);
+    background: transparent;
+    -webkit-tap-highlight-color: transparent;
+  }
+  #mb-pl-sheet .mb-pl-row:active { background: var(--hover, rgba(255, 255, 255, 0.05)); }
+  #mb-pl-sheet .mb-pl-row .mb-pl-name {
+    flex: 1;
+    min-width: 0;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+  #mb-pl-sheet .mb-pl-row .mb-pl-cnt {
+    font-size: 11.5px;
+    color: var(--text-faint, #5a5f70);
+    font-variant-numeric: tabular-nums;
+  }
+  #mb-pl-sheet .mb-pl-row.active {
+    color: var(--accent);
+    background: color-mix(in srgb, var(--accent) 12%, transparent);
+  }
+  #mb-pl-sheet .mb-pl-row.active .mb-pl-cnt { color: var(--accent); opacity: 0.75; }
+  #mb-pl-sheet .mb-pl-sep { height: 1px; margin: 4px 12px; background: var(--border, rgba(255, 255, 255, 0.07)); }
+  #mb-pl-sheet .mb-pl-row.mb-pl-new { color: var(--accent); }
+
+  /* ⑤ 接缝：撕掉 36.22 那条 44px 磨砂带，改成列表自己渐隐 */
+  #player::before { content: none !important; display: none !important; }
+  #track-list {
+    -webkit-mask-image: linear-gradient(180deg,
+      rgba(0, 0, 0, 1) 0,
+      rgba(0, 0, 0, 1) calc(100% - 96px),
+      rgba(0, 0, 0, 0.42) calc(100% - 40px),
+      rgba(0, 0, 0, 0) 100%);
+    mask-image: linear-gradient(180deg,
+      rgba(0, 0, 0, 1) 0,
+      rgba(0, 0, 0, 1) calc(100% - 96px),
+      rgba(0, 0, 0, 0.42) calc(100% - 40px),
+      rgba(0, 0, 0, 0) 100%);
+  }
+
+  /* 36.28 二级菜单 / 弹层底部微调
+     排序菜单原来固定 180px 宽，「歌单来源 / 刷新顺序…」「导入本地歌单JSON」都被截成省略号；
+     弹层底部的「关闭」被说明文字挤成竖排两行 —— 一并收口 */
+  .sort-wrap .sort-menu {
+    min-width: 208px;
+    max-width: calc(100vw - 24px);
+    max-height: calc(100vh - 220px);
+    overflow-y: auto;
+    overscroll-behavior: contain;
+  }
+  .modal-foot { gap: 10px; }
+  .modal-foot .pl-src-foot-hint { min-width: 0; flex: 1 1 auto; }
+  .modal-foot .btn { white-space: nowrap; flex: 0 0 auto; }
+
+  /* 36.29 「导入本地歌单JSON」二级面板：bridge 把它从 #sort-menu 挪到 body 并加
+     .mb-submenu-placed，这里给它手机版定位（原来是 left:100% + min-width:220px，
+     369px 屏直接飞出右边界）。视觉样式跟着排序菜单走，通栏贴顶往下。 */
+  #import-history-submenu.mb-submenu-placed {
+    position: fixed;
+    left: 10px;
+    right: 10px;
+    top: 84px;
+    width: auto;
+    min-width: 0;
+    max-width: none;
+    max-height: calc(100vh - 300px);
+    margin: 0;
+    padding: 6px;
+    border: 1px solid var(--border, rgba(255, 255, 255, 0.07));
+    border-radius: 12px;
+    background: var(--bg-elev-base, #1a1d26);
+    box-shadow: 0 12px 32px rgba(0, 0, 0, 0.55);
+    z-index: 1230;
+    animation: none;
+    overflow-y: auto;
+    overscroll-behavior: contain;
+  }
+  #import-history-submenu.mb-submenu-placed .submenu-title {
+    padding: 8px 10px 6px;
+    font-size: 11.5px;
+  }
+  #import-history-submenu.mb-submenu-placed .submenu-item {
+    min-height: 44px;
+    padding: 0 10px;
+    border-radius: 8px;
+    font-size: 13.5px;
+  }
+  #import-history-submenu.mb-submenu-placed .submenu-empty {
+    padding: 18px 10px;
+    text-align: center;
+    font-size: 13px;
+    color: var(--text-faint, #5a5f70);
+  }
+
+  /* 36.30 长按歌曲行 → 歌曲操作面板（精简版桌面右键菜单）
+     位置跟歌单面板一条线：底部留出播放条+安全区，最高不超过一屏三分之二 */
+  #mb-row-sheet {
+    position: fixed;
+    left: 8px;
+    right: 8px;
+    bottom: 122px;
+    max-height: calc(100vh - 260px);
+    overflow-y: auto;
+    overscroll-behavior: contain;
+    padding: 2px 0 6px;
+    border: 1px solid var(--border, rgba(255, 255, 255, 0.07));
+    border-radius: 16px;
+    background: var(--bg-elev-base, #1a1d26);
+    box-shadow: 0 14px 40px rgba(0, 0, 0, 0.6);
+    z-index: 1300;
+    -webkit-overflow-scrolling: touch;
+  }
+  #mb-row-sheet .mb-rs-head {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    padding: 12px 14px 8px;
+  }
+  #mb-row-sheet .mb-rs-title {
+    flex: 1;
+    min-width: 0;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+    font-size: 12.5px;
+    color: var(--text-dim, #8b90a0);
+  }
+  #mb-row-sheet .mb-rs-x {
+    width: 28px;
+    height: 28px;
+    flex: 0 0 28px;
+    border: none;
+    border-radius: 50%;
+    background: transparent;
+    color: var(--text-dim, #8b90a0);
+    font-size: 18px;
+    line-height: 1;
+    padding: 0;
+  }
+  #mb-row-sheet .mb-rs-row {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    width: 100%;
+    min-height: 46px;
+    padding: 6px 16px;
+    box-sizing: border-box;
+    border: none;
+    background: transparent;
+    font-family: inherit;
+    text-align: left;
+    color: var(--text, #e8eaf0);
+    -webkit-tap-highlight-color: transparent;
+  }
+  #mb-row-sheet .mb-rs-row:active { background: var(--hover, rgba(255, 255, 255, 0.05)); }
+  #mb-row-sheet .mb-rs-row svg {
+    width: 17px;
+    height: 17px;
+    flex: 0 0 17px;
+    opacity: 0.75;
+  }
+  #mb-row-sheet .mb-rs-txt {
+    display: flex;
+    flex-direction: column;
+    min-width: 0;
+    gap: 2px;
+  }
+  #mb-row-sheet .mb-rs-label {
+    font-size: 14.5px;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+  #mb-row-sheet .mb-rs-sub {
+    font-size: 11.5px;
+    color: var(--text-faint, #5a5f70);
+  }
+  #mb-row-sheet .mb-rs-row.danger { color: #f4523d; }
+  #mb-row-sheet .mb-rs-row.danger svg { opacity: 1; }
+  #mb-row-sheet .mb-rs-sep {
+    height: 1px;
+    margin: 4px 12px;
+    background: var(--border, rgba(255, 255, 255, 0.07));
   }
 }

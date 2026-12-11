@@ -705,7 +705,7 @@
   const AUDIO_RE = /\.(mp3|flac|wav|ogg|oga|opus|m4a|aac|mp4|webm|aif|aiff)$/i;
 
   const mb = {
-    version: '1.0.36-android',
+    version: '1.0.0-android',
 
     // ---- 曲库 ----
     pickFolders: function () {
@@ -1482,8 +1482,8 @@
         const ver = String(mb.version || '1.0.9-android').replace('-android', '');
         const box = document.createElement('div');
         box.id = 'mb-corner-ver';
-        box.textContent = '安卓HD v' + ver;
-        box.title = 'MusicSMX HD ' + ver;
+        box.textContent = '手机版 v' + ver;
+        box.title = 'MusicSMX 手机版 ' + ver;
         const sb = document.getElementById('sidebar');
         if (sb) sb.appendChild(box);
         else (document.getElementById('app') || document.body).appendChild(box);
@@ -2603,19 +2603,903 @@
       + '<path d="M3 17.5h3.6c1.5 0 2.9-.8 3.7-2l4.1-6.9c.8-1.2 2.2-2 3.7-2h1.5" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"/>'
       + '<path d="M17.6 4.1 20.1 6.6 17.6 9.1" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"/>'
       + '<path d="M17.6 14.9 20.1 17.4 17.6 19.9" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"/>'
+      + '</svg>',
+    // 手机版 1.0.0：沉浸态右边补一颗收藏，和左边那颗随机左右对称
+    fav: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9">'
+      + '<path d="' + HEART_PATH + '"/></svg>',
+    // 1.0.28：播放模式三态共用一颗键，所以补「顺序循环」「单曲循环」两个图案。
+    // 两者都是「两个箭头首尾相接」的环，单曲循环在环中间多一笔「1」。
+    repeat: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round">'
+      + '<path d="M16.6 2.6 20.6 6.6 16.6 10.6"/>'
+      + '<path d="M3.5 12.4V10.6a4 4 0 0 1 4-4h13"/>'
+      + '<path d="M7.4 21.4 3.4 17.4 7.4 13.4"/>'
+      + '<path d="M20.5 11.6v1.8a4 4 0 0 1-4 4h-13"/>'
+      + '</svg>',
+    repeatOne: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round">'
+      + '<path d="M16.6 2.6 20.6 6.6 16.6 10.6"/>'
+      + '<path d="M3.5 12.4V10.6a4 4 0 0 1 4-4h13"/>'
+      + '<path d="M7.4 21.4 3.4 17.4 7.4 13.4"/>'
+      + '<path d="M20.5 11.6v1.8a4 4 0 0 1-4 4h-13"/>'
+      + '<path d="M11.6 9v5.6" stroke-width="1.9"/>'
+      + '<path d="M11.6 9 10.15 10.2" stroke-width="1.9"/>'
       + '</svg>'
   };
+
+  // ---------------- 播放模式三态：顺序循环 → 随机播放 → 单曲循环 ----------------
+  // 用户原话：「随机播放、单曲循环、顺序循环这几个按钮都应该叠加到一个按钮内循环」。
+  // 图标跟着模式换（最容易看出现在处于哪一档），非顺序循环时那颗键稍微提亮。
+  const MB_MODE_ICON = {
+    list: IMMO_ICON.repeat,
+    shuffle: IMMO_ICON.shuffle,
+    one: IMMO_ICON.repeatOne
+  };
+  const MB_MODE_LABEL = { list: '顺序循环', shuffle: '随机播放', one: '单曲循环' };
+  function mbCurrentMode() {
+    try { return (typeof S !== 'undefined' && S.mode) ? S.mode : 'list'; } catch (e) { return 'list'; }
+  }
+  function mbModeIcon(mode) { return MB_MODE_ICON[mode] || MB_MODE_ICON.list; }
+  function mbModeNextLabel(mode) {
+    const order = ['list', 'shuffle', 'one'];
+    const i = Math.max(0, order.indexOf(mode));
+    return MB_MODE_LABEL[order[(i + 1) % order.length]];
+  }
+  // 只改 S.mode / 洗牌 / 渲染那一套走 app.js 自己的 cycleMode（bridge 顶层已重写成三态版）
+  function mbCycleModeSafe() {
+    try {
+      if (typeof window.__mbModeCycle === 'function') window.__mbModeCycle();
+      else if (typeof window.cycleMode === 'function') window.cycleMode();
+    } catch (e) {}
+  }
 
   function syncImmoShuffle() {
     const b = document.getElementById('pf-immo-shuffle');
     if (!b) return;
-    let on = false;
-    try { on = (typeof S !== 'undefined' && S.mode === 'shuffle'); } catch (e) {}
-    b.classList.toggle('on', on);
+    const mode = mbCurrentMode();
+    if (b.dataset.mode !== mode) {
+      b.dataset.mode = mode;
+      b.innerHTML = mbModeIcon(mode);
+    }
+    b.classList.toggle('on', mode !== 'list');
+    b.title = '播放模式：' + (MB_MODE_LABEL[mode] || mode) + '（点按切到' + mbModeNextLabel(mode) + '）';
   }
 
-  function installImmoControls() {
-    const pf = playerFullEl();
+  // 手机版：沉浸态右手的收藏键，状态跟首页 #mb-fav 保持一致
+  function syncImmoFav() {
+    const b = document.getElementById('pf-immo-fav');
+    if (!b) return;
+    const mb = document.getElementById('mb-fav');
+    const on = !!(mb && mb.classList.contains('mb-fav-on'));
+    b.classList.toggle('on', on);
+    b.title = on ? '取消收藏' : '收藏';
+    b.style.opacity = mb && mb.disabled ? '0.3' : '';
+  }
+
+  // ---------------- 手机版：原文/翻译/逐字三颗 chip 合并成一颗「译」 ----------------
+  // 原文：常显（不提供关闭）；逐字：常开（不提供关闭）；翻译：默认关，点「译」才出第二列。
+  function mbTransOn() {
+    try { return !!(typeof pf !== 'undefined' && pf.lyricModes && pf.lyricModes.indexOf('trans') >= 0); } catch (e) { return false; }
+  }
+
+  function syncTransBtn() {
+    const b = document.getElementById('mb-trans-btn');
+    if (!b) return;
+    const on = mbTransOn();
+    b.classList.toggle('on', on);
+    b.setAttribute('aria-pressed', on ? 'true' : 'false');
+    b.title = on ? '隐藏翻译' : '显示翻译';
+  }
+
+  function mbSetTrans(on) {
+    window.__mbUserTrans = true;   // 用户手动动过，启动期的「归原文」就别再插手了
+    try {
+      if (typeof pf === 'undefined') return;
+      pf.lyricModes = on ? ['orig', 'trans'] : ['orig'];
+      if (typeof syncPFLyricModeButtons === 'function') syncPFLyricModeButtons();
+      if (pf.lyrics && pf.lyrics.length && typeof renderPFLyrics === 'function') {
+        renderPFLyrics(pf.lyrics);
+      }
+      if (typeof saveConfig === 'function') saveConfig();
+    } catch (e) {}
+    syncTransBtn();
+  }
+
+  function installPhoneLyricSimp() {
+    // 1) 逐字钉死为开（原来默认是整行一起亮，手机版不给这个选项）
+    try {
+      if (typeof S !== 'undefined' && S.settings && S.settings.wordLyrics !== true) {
+        S.settings.wordLyrics = true;
+        S.settings.lyricWordOptOut = true;   // 别再被「默认值迁移」改回去
+        try {
+          if (typeof synthWordTimings === 'function') {
+            if (S.lyrics && S.lyrics.length) synthWordTimings(S.lyrics);
+            if (typeof pf !== 'undefined' && pf.lyrics && pf.lyrics.length) synthWordTimings(pf.lyrics);
+          }
+        } catch (e) {}
+        try {
+          if (typeof pf !== 'undefined' && pf.lyrics && pf.lyrics.length) renderPFLyrics(pf.lyrics);
+        } catch (e) {}
+      }
+    } catch (e) {}
+
+    // 2) 翻译默认关。app.js 会从 config 里恢复上次勾过的列（11970 行那趟），
+    //    所以本函数自己反复进来的同时也延时再清几次，把「默认原文」钉在启动阶段。
+    if (!window.__mbTransBooted) {
+      window.__mbTransBooted = true;
+      const resetTrans = function () {
+        if (window.__mbUserTrans) return;
+        try {
+          if (typeof pf === 'undefined' || !pf.lyricModes) return;
+          if (pf.lyricModes.length === 1 && pf.lyricModes[0] === 'orig') return;
+          pf.lyricModes = ['orig'];
+          if (pf.lyrics && pf.lyrics.length && typeof renderPFLyrics === 'function') renderPFLyrics(pf.lyrics);
+          syncTransBtn();
+        } catch (e) {}
+      };
+      resetTrans();
+      [350, 900, 1800, 3200].forEach(function (ms) { setTimeout(resetTrans, ms); });
+    }
+
+    // 3) 「译」按钮顶掉原来那颗「喜欢」（.pf-side-right 里就它一个，位置天然对称）
+    const side = document.querySelector('#player-full .pf-side-right');
+    if (!side) return;
+    const fav = document.getElementById('pf-fav');
+    if (fav) { fav.style.display = 'none'; fav.setAttribute('aria-hidden', 'true'); }
+    if (!document.getElementById('mb-trans-btn')) {
+      const b = document.createElement('button');
+      b.id = 'mb-trans-btn';
+      b.className = 'pf-ctl mb-trans-btn';
+      b.textContent = '译';
+      b.title = '显示翻译';
+      b.setAttribute('aria-pressed', 'false');
+      b.addEventListener('click', function (e) {
+        e.stopPropagation();
+        mbSetTrans(!mbTransOn());
+      });
+      ['pointerdown', 'mousedown', 'touchstart', 'touchend', 'mousemove'].forEach(function (ev) {
+        b.addEventListener(ev, function (e) { e.stopPropagation(); }, { passive: true });
+      });
+      side.insertBefore(b, side.firstChild);
+    }
+    syncTransBtn();
+  }
+
+  // ---------------- 手机版：首页底栏补「随机 / 译」，专辑页脚做返回 ----------------
+  // 首页底栏现在的顺序是 圆封面 → 随机 → 上一首 → 播放 → 下一首 → 译 → 喜欢。
+  // 随机键直接改 S.mode（不走 cycleMode，免得点一下从 list 跳到 one 再点才到 shuffle），
+  // 开的时候把播放列表洗一遍，和 app.js 里 cycleMode 切到随机时做的事保持一致。
+  function mbHomeShuffleOn() {
+    return mbCurrentMode() !== 'list';
+  }
+
+  function syncHomeKeys() {
+    const sh = document.getElementById('mb-home-shuffle');
+    if (sh) {
+      const mode = mbCurrentMode();
+      // 图标只在模式真变了的时候重写，否则每秒一次 innerHTML 会闪
+      if (sh.dataset.mode !== mode) {
+        sh.dataset.mode = mode;
+        sh.innerHTML = mbModeIcon(mode);
+      }
+      const on = mode !== 'list';
+      sh.classList.toggle('on', on);
+      sh.setAttribute('aria-pressed', on ? 'true' : 'false');
+      sh.title = '播放模式：' + (MB_MODE_LABEL[mode] || mode) + '（点按切到' + mbModeNextLabel(mode) + '）';
+    }
+    const tr = document.getElementById('mb-home-trans');
+    if (tr) {
+      const on = mbTransOn();
+      tr.classList.toggle('on', on);
+      tr.setAttribute('aria-pressed', on ? 'true' : 'false');
+      tr.title = on ? '隐藏翻译' : '显示翻译';
+    }
+    // 专辑页那两颗跟着一起对状态（切歌、切模式、收藏都能同步）
+    try { syncPFKeys(); } catch (e) {}
+  }
+
+  function installHomeKeys() {
+    const btns = document.querySelector('#player .btns');
+    if (!btns) return;
+    if (!document.getElementById('mb-home-shuffle')) {
+      const b = document.createElement('button');
+      b.id = 'mb-home-shuffle';
+      b.className = 'mb-home-key';
+      b.title = '随机播放';
+      b.setAttribute('aria-pressed', 'false');
+      b.innerHTML = mbModeIcon(mbCurrentMode());
+      b.dataset.mode = mbCurrentMode();
+      b.addEventListener('click', function (e) {
+        e.stopPropagation();
+        // 三态轮转统一交给 app.js 的 cycleMode（bridge 里已重写成 list→shuffle→one）
+        mbCycleModeSafe();
+        syncHomeKeys();
+        try { syncPFKeys(); } catch (err) {}
+        try { syncImmoShuffle(); } catch (err) {}
+      });
+      btns.appendChild(b);
+    }
+    if (!document.getElementById('mb-home-trans')) {
+      const t = document.createElement('button');
+      t.id = 'mb-home-trans';
+      t.className = 'mb-home-key';
+      t.textContent = '译';
+      t.title = '显示翻译';
+      t.setAttribute('aria-pressed', 'false');
+      t.addEventListener('click', function (e) {
+        e.stopPropagation();
+        mbSetTrans(!mbTransOn());
+        syncHomeKeys();
+      });
+      btns.appendChild(t);
+    }
+    syncHomeKeys();
+  }
+
+  // 专辑页底排左端那颗：从首页那颗圆图点进来的，所以这里把它做成返回箭头，
+  // 左上角原来的 pf-close 就撤掉了（CSS 里藏）。沉浸态整排淡出，退出还是点空白。
+  function installPFBackKey() {
+    const center = document.querySelector('#player-full .pf-center');
+    if (!center) return;
+    if (!document.getElementById('mb-pf-back')) {
+      const b = document.createElement('button');
+      b.id = 'mb-pf-back';
+      b.className = 'pf-ctl mb-pf-back';
+      b.title = '返回';
+      b.innerHTML = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M15 5 8 12l7 7"/></svg>';
+      b.addEventListener('click', function (e) {
+        e.stopPropagation();
+        try { if (typeof closePlayerFull === 'function') closePlayerFull(); } catch (err) {}
+      });
+      ['pointerdown', 'mousedown', 'touchstart'].forEach(function (ev) {
+        b.addEventListener(ev, function (e) { e.stopPropagation(); }, { passive: true });
+      });
+      center.appendChild(b);
+    }
+  }
+
+  // ---------------- 手机版：专辑页底排补齐「随机 / 喜欢」 ----------------
+  // 用户要求两页按钮「大小、图案、透明度完全一致，除了那个海报圆形按钮」：
+  // 这两颗直接和首页那两颗共用同一份图标（IMMO_ICON.shuffle / favSvg），
+  // 点击也只是转发 —— 状态、落盘都只有一套，不会出现两页对不上。
+  function syncPFKeys() {
+    const sh = document.getElementById('mb-pf-shuffle');
+    if (sh) {
+      const mode = mbCurrentMode();
+      if (sh.dataset.mode !== mode) {
+        sh.dataset.mode = mode;
+        sh.innerHTML = mbModeIcon(mode);
+      }
+      const on = mode !== 'list';
+      sh.classList.toggle('on', on);
+      sh.setAttribute('aria-pressed', on ? 'true' : 'false');
+      sh.title = '播放模式：' + (MB_MODE_LABEL[mode] || mode) + '（点按切到' + mbModeNextLabel(mode) + '）';
+    }
+    const fv = document.getElementById('mb-pf-fav');
+    if (fv) {
+      const mb = document.getElementById('mb-fav');
+      const on = !!(mb && mb.classList.contains('mb-fav-on'));
+      const svg = fv.querySelector('svg');
+      if (svg) svg.setAttribute('fill', on ? 'currentColor' : 'none');
+      fv.classList.toggle('on', on);
+      fv.setAttribute('aria-pressed', on ? 'true' : 'false');
+      fv.title = on ? '取消收藏' : '收藏';
+      fv.style.opacity = (mb && mb.disabled) ? '0.4' : '';
+    }
+    syncTransBtn();
+  }
+
+  function installPFKeys() {
+    const center = document.querySelector('#player-full .pf-center');
+    if (!center) return;
+    const stopAll = function (el) {
+      ['pointerdown', 'mousedown', 'touchstart', 'touchend', 'mousemove'].forEach(function (ev) {
+        el.addEventListener(ev, function (e) { e.stopPropagation(); }, { passive: true });
+      });
+    };
+    if (!document.getElementById('mb-pf-shuffle')) {
+      const b = document.createElement('button');
+      b.id = 'mb-pf-shuffle';
+      b.className = 'mb-pf-key';
+      b.title = '随机播放';
+      b.setAttribute('aria-pressed', 'false');
+      b.innerHTML = mbModeIcon(mbCurrentMode());
+      b.dataset.mode = mbCurrentMode();
+      b.addEventListener('click', function (e) {
+        e.stopPropagation();
+        const home = document.getElementById('mb-home-shuffle');
+        if (home) home.click();
+        syncPFKeys();
+      });
+      stopAll(b);
+      center.appendChild(b);
+    }
+    if (!document.getElementById('mb-pf-fav')) {
+      const f = document.createElement('button');
+      f.id = 'mb-pf-fav';
+      f.className = 'mb-pf-key';
+      f.title = '收藏';
+      f.setAttribute('aria-pressed', 'false');
+      f.innerHTML = favSvg();
+      f.addEventListener('click', function (e) {
+        e.stopPropagation();
+        const home = document.getElementById('mb-fav');
+        if (home) home.click();
+        syncPFKeys();
+      });
+      stopAll(f);
+      center.appendChild(f);
+    }
+    syncPFKeys();
+    // 「译」原来挂在 .pf-side-right 里（那个盒子的定位基准不是整条底栏，
+    // left 会算飞）。这里统一搬进 .pf-center，和另外几颗同一个坐标系。
+    const tr = document.getElementById('mb-trans-btn');
+    if (tr && tr.parentElement !== center) center.appendChild(tr);
+    // #mb-fav 那边收藏态靠 mb-fav-on 这个 class，盯住它同步过来
+    const mbFavEl = document.getElementById('mb-fav');
+    if (mbFavEl && mbFavEl.__pfFavWatch !== true) {
+      mbFavEl.__pfFavWatch = true;
+      try {
+        new MutationObserver(syncPFKeys).observe(mbFavEl, {
+          attributes: true, attributeFilter: ['class', 'disabled', 'style']
+        });
+      } catch (err) {}
+    }
+  }
+
+  // ============ 手机版 1.0.0：顶栏「＋ 添加文件夹 / 歌单」+ 列表长按加歌单 ============
+  // 手机版把桌面侧边栏整个藏掉了，而「我的歌单」原本只长在侧边栏里（<ul id="playlist-list">），
+  // 于是歌单在手机 / 平板上等于没有入口。这里补两条：
+  //   ① 顶栏 ＋ = 转发桌面那颗 #sidebar-add-folder（原生 SAF 目录选择 + 是否包含子目录）；
+  //   ② 顶栏「歌单」= 弹底部小面板，选一个歌单就 S.activePlaylist = 它并 renderList()，
+  //      点「全部音乐」走 app.js 自己的 showAllMusicView() 退回去；
+  //   ③ 长按列表行 = 直接调 app.js 现成的 showPlaylistMenu(e, path)（右键那颗「添加到歌单」），
+  //      加歌单/新建歌单/加进子歌单的逻辑一行都不用重写。
+  const MB_PLUS_ICON = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"><path d="M12 5v14M5 12h14"/></svg>';
+  const MB_PL_ICON = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M8 6h13M8 12h13M8 18h13M3 6h.01M3 12h.01M3 18h.01"/></svg>';
+
+  let mbPlSheet = null;
+
+  function mbClosePlSheet() {
+    if (mbPlSheet) { mbPlSheet.remove(); mbPlSheet = null; }
+    try { document.removeEventListener('pointerdown', mbPlSheetOutside, true); } catch (e) {}
+  }
+
+  function mbPlSheetOutside(e) {
+    if (!mbPlSheet) return;
+    if (mbPlSheet.contains(e.target)) return;
+    const btn = document.getElementById('mb-pl-btn');
+    if (btn && btn.contains(e.target)) return;
+    mbClosePlSheet();
+  }
+
+  // 选歌单 / 退回全部音乐：清掉别的筛选维度，保证「筛出来就是这个歌单的歌」
+  function mbPickPlaylist(id) {
+    try {
+      if (!id) {
+        if (typeof showAllMusicView === 'function') {
+          showAllMusicView();
+        } else {
+          S.activePlaylist = null;
+          if (typeof renderList === 'function') renderList();
+        }
+      } else {
+        if (typeof pushNav === 'function') pushNav();
+        S.activePlaylist = id;
+        S.showFavorites = false;
+        S.activeFolder = null;
+        S.filterField = null;
+        S.filterValue = '';
+        if (typeof renderSidebar === 'function') renderSidebar();
+        if (typeof renderFolders === 'function') renderFolders();
+        if (typeof renderList === 'function') renderList();
+      }
+      const list = document.getElementById('track-list');
+      if (list) list.scrollTop = 0;
+    } catch (e) {}
+    let name = '全部音乐';
+    try {
+      if (id) {
+        const pl = (S.playlists || []).find(function (p) { return p.id === id; });
+        name = (pl && pl.name) || '歌单';
+      }
+    } catch (e) {}
+    try { if (typeof toast === 'function') toast('已筛选：' + name); } catch (e) {}
+    mbClosePlSheet();
+    syncLibKeys();
+  }
+
+  function mbPlRows(tree, depth) {
+    const frag = document.createDocumentFragment();
+    tree.forEach(function (node) {
+      const row = document.createElement('button');
+      row.className = 'mb-pl-row mb-pl-item' + (S && S.activePlaylist === node.pl.id ? ' active' : '');
+      row.style.paddingLeft = (14 + depth * 16) + 'px';
+      const nm = document.createElement('span');
+      nm.className = 'mb-pl-name';
+      nm.textContent = (depth > 0 ? '└ ' : '') + node.pl.name;
+      const ct = document.createElement('span');
+      ct.className = 'mb-pl-cnt';
+      ct.textContent = node.count;
+      row.append(nm, ct);
+      row.addEventListener('click', function (e) {
+        e.stopPropagation();
+        mbPickPlaylist(node.pl.id);
+      });
+      frag.appendChild(row);
+      // 一层子歌单（app.js 也只支持一层），跟着父级缩进
+      frag.appendChild(mbPlRows(tree.filter(function (x) { return x.parentId === node.pl.id; }), depth + 1));
+    });
+    return frag;
+  }
+
+  function mbOpenPlSheet() {
+    mbClosePlSheet();
+    try { if (typeof closeAllFloatMenus === 'function') closeAllFloatMenus(); } catch (e) {}
+    const sh = document.createElement('div');
+    sh.id = 'mb-pl-sheet';
+
+    const head = document.createElement('div');
+    head.className = 'mb-pl-head';
+    const title = document.createElement('span');
+    title.textContent = '歌单';
+    const x = document.createElement('button');
+    x.className = 'mb-pl-x';
+    x.textContent = '×';
+    x.title = '关闭';
+    x.addEventListener('click', function (e) { e.stopPropagation(); mbClosePlSheet(); });
+    head.append(title, x);
+    sh.appendChild(head);
+
+    // 「全部音乐」永远第一行，等于一键退出歌单筛选
+    const all = document.createElement('button');
+    all.className = 'mb-pl-row' + (!S || !S.activePlaylist ? ' active' : '');
+    const allName = document.createElement('span');
+    allName.className = 'mb-pl-name';
+    allName.textContent = '全部音乐';
+    const allCnt = document.createElement('span');
+    allCnt.className = 'mb-pl-cnt';
+    try { allCnt.textContent = (S.tracks || []).length; } catch (e) { allCnt.textContent = ''; }
+    all.append(allName, allCnt);
+    all.addEventListener('click', function (e) { e.stopPropagation(); mbPickPlaylist(null); });
+    sh.appendChild(all);
+
+    const sep = document.createElement('div');
+    sep.className = 'mb-pl-sep';
+    sh.appendChild(sep);
+
+    // 歌单树：只统计真正在曲库里的歌（跟侧边栏那个数字口径一致）
+    let any = false;
+    try {
+      const inLib = new Set((S.tracks || []).map(function (t) { return t.path; }));
+      const ids = new Set((S.playlists || []).map(function (p) { return p.id; }));
+      const tops = (S.playlists || []).filter(function (p) { return !p.parentId || !ids.has(p.parentId); })
+        .map(function (p) {
+          let count = 0;
+          try {
+            const paths = (typeof playlistTracksDeep === 'function') ? playlistTracksDeep(p.id) : (p.tracks || []);
+            count = paths.filter(function (x) { return inLib.has(x); }).length;
+          } catch (e) {}
+          return { pl: p, count: count, parentId: p.parentId || null };
+        });
+      if (tops.length) {
+        any = true;
+        sh.appendChild(mbPlRows(tops, 0));
+      }
+    } catch (e) {}
+
+    if (!any) {
+      const empty = document.createElement('div');
+      empty.className = 'mb-pl-row';
+      empty.style.color = 'var(--text-faint, #5a5f70)';
+      empty.style.fontSize = '12.5px';
+      empty.textContent = '还没有歌单 —— 长按任意一首歌即可新建';
+      sh.appendChild(empty);
+    }
+
+    const sep2 = document.createElement('div');
+    sep2.className = 'mb-pl-sep';
+    sh.appendChild(sep2);
+
+    const add = document.createElement('button');
+    add.className = 'mb-pl-row mb-pl-new';
+    add.textContent = '＋ 新建歌单';
+    add.addEventListener('click', async function (e) {
+      e.stopPropagation();
+      try {
+        const name = await showInput('输入歌单名称：', '新歌单');
+        if (name && name.trim()) {
+          if (typeof createPlaylist === 'function') createPlaylist(name.trim());
+          try { if (typeof renderSidebar === 'function') renderSidebar(); } catch (err) {}
+          try { if (typeof renderFolders === 'function') renderFolders(); } catch (err) {}
+          toast('已新建歌单：' + name.trim());
+        }
+      } catch (err) {}
+      mbOpenPlSheet();
+    });
+    sh.appendChild(add);
+
+    document.body.appendChild(sh);
+    mbPlSheet = sh;
+    setTimeout(function () { document.addEventListener('pointerdown', mbPlSheetOutside, true); }, 0);
+  }
+
+  function mbTogglePlSheet() {
+    if (mbPlSheet) mbClosePlSheet();
+    else mbOpenPlSheet();
+  }
+
+  function syncLibKeys() {
+    // 打开专辑页（全屏页）时歌单面板必须自己收起来，否则它会浮在封面上面
+    try {
+      const pf = document.getElementById('player-full');
+      if (mbPlSheet && pf && !pf.hidden) mbClosePlSheet();
+    } catch (e) {}
+    const pl = document.getElementById('mb-pl-btn');
+    if (!pl) return;
+    let on = false, name = '';
+    try {
+      on = !!(S && S.activePlaylist);
+      if (on) {
+        const p = (S.playlists || []).find(function (x) { return x.id === S.activePlaylist; });
+        name = (p && p.name) || '';
+      }
+    } catch (e) {}
+    pl.classList.toggle('on', on);
+    pl.setAttribute('aria-pressed', on ? 'true' : 'false');
+    pl.title = on ? ('歌单：' + name + '（点按切换/退出）') : '歌单';
+  }
+
+  // 顶栏新键。挂 .top-tools，不动现有的工具/主题/设置三颗。
+  // 1.0.0 第十三轮：顶栏那颗独立「＋」撤掉，改成【工具键换加号外观 + 菜单里第一项「添加音乐文件夹」】，
+  // 视觉上就是「加号并进了工具」，顶栏少一颗。
+  function installLibKeys() {
+    const tools = document.querySelector('#topbar .top-tools');
+    if (!tools) return;
+    // 上一版那颗单独的 ＋ 清掉（升级用户 DOM 里还留着）
+    const oldPlus = document.getElementById('mb-add-folder');
+    if (oldPlus) oldPlus.remove();
+    // 工具键外壳换成加号：功能一点没变，还是开 #batch-menu，只是长相加号化
+    const batch = document.getElementById('btn-batch');
+    if (batch && batch.dataset.mbPlus !== '1') {
+      batch.dataset.mbPlus = '1';
+      batch.innerHTML = MB_PLUS_ICON;
+      batch.title = '工具（含添加音乐文件夹）';
+    }
+    if (!document.getElementById('mb-pl-btn')) {
+      const b = document.createElement('button');
+      b.id = 'mb-pl-btn';
+      b.className = 'ctl';
+      b.title = '歌单';
+      b.setAttribute('aria-pressed', 'false');
+      b.innerHTML = MB_PL_ICON;
+      b.addEventListener('click', function (e) {
+        e.stopPropagation();
+        mbTogglePlSheet();
+      });
+      tools.appendChild(b);
+    }
+    syncLibKeys();
+  }
+
+  // 工具菜单第一项：添加音乐文件夹（原来那颗独立 ＋ 的功能，原样搬进来）
+  function installAddFolderItem() {
+    const menu = document.getElementById('batch-menu');
+    if (!menu) return;
+    if (menu.querySelector('.batch-item[data-action="mb-add-folder"]')) return;
+    const item = document.createElement('div');
+    item.className = 'batch-item';
+    item.dataset.action = 'mb-add-folder';
+    item.innerHTML =
+      '<svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">' +
+        '<path d="M3 7.5A1.5 1.5 0 0 1 4.5 6h4l1.8 2H19.5A1.5 1.5 0 0 1 21 9.5v8A1.5 1.5 0 0 1 19.5 19h-15A1.5 1.5 0 0 1 3 17.5z"/>' +
+        '<path d="M12 11v5M9.5 13.5h5"/>' +
+      '</svg>' +
+      '<div><div class="batch-title">添加音乐文件夹</div><div class="batch-desc">选一个目录，把里面的音乐加进曲库</div></div>';
+    item.addEventListener('click', function (ev) {
+      ev.preventDefault();
+      ev.stopPropagation();
+      try { menu.hidden = true; if (typeof hideMenuOverlay === 'function') hideMenuOverlay(); } catch (e) {}
+      const src = document.getElementById('sidebar-add-folder');
+      if (src) src.click();
+      else { try { toastBox('添加文件夹入口还没就绪'); } catch (e) {} }
+    }, true);
+    menu.insertBefore(item, menu.firstChild);
+  }
+
+  // 「排序 → 导入本地歌单JSON ▶」的二级面板（#import-history-submenu）在手机上一直是坏的：
+  // ① 它是 #sort-menu 的子节点，而 style.css 里 .submenu 是 left:100% + min-width:220px，
+  //    369px 屏上一展开就飞出右边；
+  // ② 更致命的是手指按下时浏览器会补一发合成 mouseenter，app.js 的悬停逻辑立刻把子面板翻出来
+  //    → 桥里浮层互斥（installOverlayManager）看见新浮层就去收 #sort-menu
+  //    → app.js 自己的 sortMenuObserver 发现排序菜单收了，顺手把子面板也关掉。
+  //    父节点一 display:none，点击还会被重定向到下面的歌曲行。表现就是
+  //    「点一下整个菜单消失，什么都没出来，还顺手播了一首歌」。
+  // 修法：把面板从排序菜单里摘出来挂 body 自己定位；掐掉那一发 mouseenter/mouseleave；
+  // 点击时先收排序菜单，等观察者这一轮跑完再把面板亮出来，并给它 1.2s 保活窗口。
+  function installImportSubmenuFix() {
+    const sub = document.getElementById('import-history-submenu');
+    const item = document.getElementById('sort-import-qqmusic');
+    if (!sub || !item) return;
+    if (sub.dataset.mbFixed !== '1') {
+      sub.dataset.mbFixed = '1';
+      sub.classList.add('mb-submenu-placed');
+      document.body.appendChild(sub);
+    }
+    if (item.dataset.mbGuard === '1') return;
+    item.dataset.mbGuard = '1';
+    document.addEventListener('mouseenter', function (e) {
+      const t = e.target;
+      if (t && (t.id === 'sort-import-qqmusic' || t.id === 'import-history-submenu')) e.stopPropagation();
+    }, true);
+    document.addEventListener('mouseleave', function (e) {
+      const t = e.target;
+      if (t && (t.id === 'sort-import-qqmusic' || t.id === 'import-history-submenu')) e.stopPropagation();
+    }, true);
+    let keepUntil = 0;
+    item.addEventListener('click', function (e) {
+      e.preventDefault();
+      e.stopPropagation();
+      const sm = document.getElementById('sort-menu');
+      if (sm) sm.hidden = true;
+      setTimeout(function () {
+        try {
+          if (typeof window.renderImportHistorySubmenu === 'function') window.renderImportHistorySubmenu();
+        } catch (err) {}
+        sub.hidden = false;
+        keepUntil = Date.now() + 1200;
+      }, 80);
+    }, true);
+    // 保活窗口：挡住 app.js 那条 200ms 的 mouseleave 延时收起
+    setInterval(function () {
+      if (Date.now() < keepUntil && sub.hasAttribute('hidden')) sub.hidden = false;
+    }, 120);
+  }
+
+  // 长按列表行 → 加歌单。桌面上这条路径是行内那颗「歌单」按钮 / 右键，
+  // 手机上 .row-actions 整块被 CSS 藏了，只能靠长按。
+  // 细节：① 480ms 触发，挪动超过 10px 视为滚动、直接取消；
+  //       ② app.js 有个 document 级 contextmenu（右键菜单）会顺手把这一行选中并弹桌面菜单，
+  //          WebView 长按又会自己发一次 contextmenu —— 必须在 #track-list 捕获阶段就
+  //          stopPropagation 掐掉，否则长按完列表里会多出一个选中态（实测 S.selectedIdx 被改）；
+  //          真机上 contextmenu 比我们的 480ms 定时器晚到，所以它只当兜底触发，1.5s 内不重复开；
+  //       ③ 触发后拦掉紧随其后的一次 click，否则会顺手把这一行选中。
+  function installRowLongPress() {
+    const list = document.getElementById('track-list');
+    if (!list || list.__mbLongPress) return;
+    list.__mbLongPress = true;
+    let timer = null, sx = 0, sy = 0, row = null, killClick = false, lastFire = 0;
+
+    function swallow(ev) {
+      ev.stopPropagation();
+      ev.preventDefault();
+      killClick = false;
+      document.removeEventListener('click', swallow, true);
+    }
+
+    function fire(rowEl, x, y) {
+      if (!rowEl) return false;
+      const idx = parseInt(rowEl.dataset.idx, 10);
+      let t = null;
+      try { t = (S && S.tracks && !isNaN(idx)) ? S.tracks[idx] : null; } catch (err) {}
+      if (!t || !t.path) return false;
+      lastFire = Date.now();
+      killClick = true;
+      document.addEventListener('click', swallow, true);
+      // 这个"吃掉下一发 click"的口子只开 700ms —— 真机长按其实不产生 click，
+      // 不留超时的话它会一直挂在 document 上，把用户随后点菜单的那一下也吞掉
+      // （实测：点「+ 新建歌单」没反应、菜单也不关）。
+      setTimeout(function () {
+        killClick = false;
+        try { document.removeEventListener('click', swallow, true); } catch (e) {}
+      }, 700);
+      try { if (navigator.vibrate) navigator.vibrate(18); } catch (err) {}
+      try {
+        if (typeof closeAllFloatMenus === 'function') closeAllFloatMenus();
+        // 1.0.0 第十四轮：长按不再直接弹 app.js 的「添加到歌单」菜单，改成手机版歌曲操作面板。
+        // 面板里的动作全部转发给桌面右键菜单 #context-menu 那套 handler，
+        // 但那些 handler 靠 app.js 的 ctxTrackIdx 定位歌曲 —— 所以先合成一发 contextmenu
+        // 让 app.js 把 ctxTrackIdx / multiSel / selectedIdx 记好，再把它自己的菜单收掉。
+        mbSetCtxTrack(rowEl, x, y);
+        mbOpenRowSheet(t);
+      } catch (err) {}
+      return true;
+    }
+
+    function cancel() {
+      if (timer) { clearTimeout(timer); timer = null; }
+      row = null;
+    }
+
+    list.addEventListener('pointerdown', function (e) {
+      if (e.pointerType === 'mouse' && e.button !== 0) return;
+      const r = e.target.closest ? e.target.closest('.track-row') : null;
+      if (!r || r.classList.contains('online-row') || r.classList.contains('placeholder')) return;
+      row = r;
+      sx = e.clientX;
+      sy = e.clientY;
+      if (timer) clearTimeout(timer);
+      timer = setTimeout(function () {
+        timer = null;
+        fire(row, sx, sy);
+      }, 480);
+    }, true);
+    list.addEventListener('pointermove', function (e) {
+      if (!timer) return;
+      if (Math.abs(e.clientX - sx) > 10 || Math.abs(e.clientY - sy) > 10) cancel();
+    }, true);
+    list.addEventListener('pointerup', function () { if (timer) cancel(); }, true);
+    list.addEventListener('pointercancel', cancel, true);
+    // 触发完的那一下 click 要吃掉（capture，比行自己的监听先跑）
+    list.addEventListener('click', function (e) {
+      if (!killClick) return;
+      e.stopPropagation();
+      e.preventDefault();
+      killClick = false;
+      try { document.removeEventListener('click', swallow, true); } catch (err) {}
+    }, true);
+    // 长按到底会再来一发 contextmenu：这一发既不能冒到 document（会选中行 + 弹桌面菜单），
+    // 也不能让 WebView 自己弹「复制/选择」，所以一律掐掉；定时器没来得及开菜单时由它补开。
+    // 例外：mbSetCtxTrack() 自己合成的那一发要放过去，app.js 得靠它记下 ctxTrackIdx。
+    list.addEventListener('contextmenu', function (e) {
+      if (mbSynthCtx) return;
+      const r = e.target.closest ? e.target.closest('.track-row') : null;
+      if (!r) return;
+      e.preventDefault();
+      e.stopPropagation();
+      if (Date.now() - lastFire < 1500) return;
+      if (timer) { clearTimeout(timer); timer = null; }
+      fire(r, e.clientX, e.clientY);
+    }, true);
+  }
+
+  // ===== 1.0.0 第十四轮：长按歌曲行 → 手机版歌曲操作面板 =====
+  // 第十二轮为了加歌单，把长按直接接到 app.js 的 showPlaylistMenu 上，
+  // 结果桌面右键那一整套（修改歌曲信息 / 补全信息 / 取封面歌词 / 清缓存重取 /
+  // 导入歌词 / 转 MP3 / 删除…）在手机上全没了。这里补一块精简版底部面板：
+  // 保留日常真会用的 7 项，砍掉复制歌名、平台外链、同步文件名、打开文件位置这些桌面向的。
+  // 动作全部转发给 #context-menu 里对应的 .ctx-item，逻辑一行不重写。
+  let mbRowSheet = null;
+  let mbSynthCtx = false;
+
+  const MB_RS_ICONS = {
+    pl: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M3 6h13M3 12h13M3 18h13"/><path d="M19 9v8"/><circle cx="19" cy="19" r="2"/></svg>',
+    edit: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M11 4H4a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h14a2 2 0 0 0 2-2v-7"/><path d="M18.5 2.5a2.12 2.12 0 0 1 3 3L12 15l-4 1 1-4 9.5-9.5z"/></svg>',
+    fetch: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3v12m0 0l-4-4m4 4l4-4M5 21h14"/></svg>',
+    clear: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M3 6h18M8 6V4a2 2 0 0 1 2-2h4a2 2 0 0 1 2 2v2m3 0v14a2 2 0 0 1-2 2H7a2 2 0 0 1-2-2V6h14z"/><path d="M12 11v6M9 14h6"/></svg>',
+    lyrics: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M12 4v16m8-8H4"/></svg>',
+    mp3: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4M7 10l5 5 5-5M12 15V3"/></svg>',
+    del: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M3 6h18M8 6V4a2 2 0 0 1 2-2h4a2 2 0 0 1 2 2v2m3 0v14a2 2 0 0 1-2 2H7a2 2 0 0 1-2-2V6h14z"/></svg>'
+  };
+
+  function mbSetCtxTrack(rowEl, x, y) {
+    if (!rowEl) return;
+    try {
+      mbSynthCtx = true;
+      rowEl.dispatchEvent(new MouseEvent('contextmenu', {
+        bubbles: true, cancelable: true, view: window, clientX: x, clientY: y, button: 2
+      }));
+    } catch (e) {}
+    mbSynthCtx = false;
+    // app.js 把菜单摆出来了，我们只要它记下的 ctxTrackIdx，菜单自己收掉
+    try {
+      const cm = document.getElementById('context-menu');
+      if (cm) cm.hidden = true;
+    } catch (e) {}
+  }
+
+  function mbCloseRowSheet() {
+    if (mbRowSheet) { mbRowSheet.remove(); mbRowSheet = null; }
+    try { document.removeEventListener('pointerdown', mbRowSheetOutside, true); } catch (e) {}
+  }
+
+  function mbRowSheetOutside(e) {
+    if (!mbRowSheet) return;
+    if (mbRowSheet.contains(e.target)) return;
+    mbCloseRowSheet();
+  }
+
+  // 转发到桌面右键菜单对应项（app.js 的 handler 全挂在那里）
+  function mbForwardCtxAction(action) {
+    try {
+      const el = document.querySelector('#context-menu .ctx-item[data-action="' + action + '"]');
+      if (el) el.click();
+      else if (typeof toast === 'function') toast('这个功能在当前版本不可用');
+    } catch (e) {}
+  }
+
+  function mbRowSheetRow(icon, label, sub, danger, onClick) {
+    const b = document.createElement('button');
+    b.className = 'mb-rs-row' + (danger ? ' danger' : '');
+    b.innerHTML = icon;
+    const wrap = document.createElement('span');
+    wrap.className = 'mb-rs-txt';
+    const t = document.createElement('span');
+    t.className = 'mb-rs-label';
+    t.textContent = label;
+    wrap.appendChild(t);
+    if (sub) {
+      const s = document.createElement('span');
+      s.className = 'mb-rs-sub';
+      s.textContent = sub;
+      wrap.appendChild(s);
+    }
+    b.appendChild(wrap);
+    b.addEventListener('click', function (e) {
+      e.stopPropagation();
+      e.preventDefault();
+      try { onClick(); } catch (err) {}
+    });
+    return b;
+  }
+
+  function mbOpenRowSheet(track) {
+    mbCloseRowSheet();
+    try { if (typeof closeAllFloatMenus === 'function') closeAllFloatMenus(); } catch (e) {}
+    const sh = document.createElement('div');
+    sh.id = 'mb-row-sheet';
+
+    const head = document.createElement('div');
+    head.className = 'mb-rs-head';
+    const title = document.createElement('span');
+    title.className = 'mb-rs-title';
+    title.textContent = (track.title || '未知歌曲') + (track.artist ? ' · ' + track.artist : '');
+    const x = document.createElement('button');
+    x.className = 'mb-rs-x';
+    x.textContent = '×';
+    x.title = '关闭';
+    x.addEventListener('click', function (e) { e.stopPropagation(); mbCloseRowSheet(); });
+    head.append(title, x);
+    sh.appendChild(head);
+
+    const sep0 = document.createElement('div');
+    sep0.className = 'mb-rs-sep';
+    sh.appendChild(sep0);
+
+    // ① 添加到歌单：走 app.js 现成的歌单菜单（含新建歌单），位置贴着面板上方
+    sh.appendChild(mbRowSheetRow(MB_RS_ICONS.pl, '添加到歌单', '选一个歌单，或新建', false, function () {
+      mbCloseRowSheet();
+      const vw = window.innerWidth, vh = window.innerHeight;
+      try {
+        if (typeof showPlaylistMenu === 'function') {
+          showPlaylistMenu({ clientX: Math.round(vw / 2), clientY: Math.round(vh - 360) }, track.path);
+        }
+      } catch (e) {}
+    }));
+
+    const sep1 = document.createElement('div');
+    sep1.className = 'mb-rs-sep';
+    sh.appendChild(sep1);
+
+    // ② 改信息 / ③ 取封面歌词 / ④ 清缓存重取 / ⑤ 导歌词 / ⑥ 转 MP3
+    const acts = [
+      [MB_RS_ICONS.edit, '修改歌曲信息', '标题 / 歌手 / 专辑', 'edit-title'],
+      [MB_RS_ICONS.fetch, '一键获取封面和歌词', '', 'fetch-all'],
+      [MB_RS_ICONS.clear, '清除海报歌词并重新获取', '', 'clear-refetch'],
+      [MB_RS_ICONS.lyrics, '手动导入歌词', '', 'import-lyrics'],
+      [MB_RS_ICONS.mp3, '转换为 MP3（320kbps）', '', 'convert-mp3']
+    ];
+    acts.forEach(function (a) {
+      sh.appendChild(mbRowSheetRow(a[0], a[1], a[2], false, function () {
+        mbCloseRowSheet();
+        mbForwardCtxAction(a[3]);
+      }));
+    });
+
+    const sep2 = document.createElement('div');
+    sep2.className = 'mb-rs-sep';
+    sh.appendChild(sep2);
+
+    // ⑦ 删除（红）：仍走 app.js 的删除弹窗，源文件勾选、回收站都还在
+    sh.appendChild(mbRowSheetRow(MB_RS_ICONS.del, '删除歌曲', '', true, function () {
+      mbCloseRowSheet();
+      mbForwardCtxAction('delete-track');
+    }));
+
+    document.body.appendChild(sh);
+    mbRowSheet = sh;
+    setTimeout(function () { document.addEventListener('pointerdown', mbRowSheetOutside, true); }, 0);
+  }
+
+  function installImmoControls() {    const pf = playerFullEl();
     const col = pf && pf.querySelector('.pf-cover-col');
     if (!col) return;
     if (!document.getElementById('pf-immo-ctl')) {
@@ -2628,7 +3512,8 @@
           '<span class="i-play">' + IMMO_ICON.play + '</span>' +
           '<span class="i-pause">' + IMMO_ICON.pause + '</span>' +
         '</button>' +
-        '<button class="pf-immo-btn" id="pf-immo-next" title="下一首">' + IMMO_ICON.next + '</button>';
+        '<button class="pf-immo-btn" id="pf-immo-next" title="下一首">' + IMMO_ICON.next + '</button>' +
+        '<button class="pf-immo-btn" id="pf-immo-fav" title="收藏">' + IMMO_ICON.fav + '</button>';
       col.appendChild(box);
 
       // 点击一律 stopPropagation：不拦的话会冒到 #player-full 上触发 pfWake，
@@ -2648,28 +3533,26 @@
       forward('pf-immo-prev', 'pf-prev');
       forward('pf-immo-play', 'pf-play');
       forward('pf-immo-next', 'pf-next');
+      // 手机版：右边那颗收藏 → 直接转发给首页那颗 #mb-fav（收藏逻辑、曲库落盘都在那边）
+      forward('pf-immo-fav', 'mb-fav');
+      syncImmoFav();
+      // #mb-fav 的收藏态是靠 mb-fav-on 这个 class 表达的，盯住它，切换歌曲/收藏后同步高亮
+      const mbFavEl = document.getElementById('mb-fav');
+      if (mbFavEl && mbFavEl.__immoFavWatch !== true) {
+        mbFavEl.__immoFavWatch = true;
+        try {
+          new MutationObserver(syncImmoFav).observe(mbFavEl, { attributes: true, attributeFilter: ['class'] });
+        } catch (err) {}
+      }
 
-      // 随机：不是无脑切到 shuffle，而是「开/关」——
-      // 已经是随机就切回列表循环，不是就一路 cycleMode 到随机。
-      // cycleMode 里带 toast，中间那几跳先把它静音，最后只播一条结果。
+      // 模式键：跟普通态那颗共用三态轮转（list→shuffle→one），不再单独做开/关
       const sh = box.querySelector('#pf-immo-shuffle');
       sh.addEventListener('click', function (e) {
         e.stopPropagation();
-        try {
-          const target = (typeof S !== 'undefined' && S.mode === 'shuffle') ? 'list' : 'shuffle';
-          const realToast = window.toast;
-          window.toast = function () {};
-          try {
-            let guard = 0;
-            while (typeof S !== 'undefined' && S.mode !== target && guard++ < 5) cycleMode();
-          } finally {
-            window.toast = realToast;
-          }
-          if (typeof realToast === 'function') {
-            realToast('播放模式：' + (target === 'shuffle' ? '随机播放' : '列表循环'));
-          }
-        } catch (err) {}
+        mbCycleModeSafe();
         syncImmoShuffle();
+        try { syncHomeKeys(); } catch (err) {}
+        try { syncPFKeys(); } catch (err) {}
       });
       ['pointerdown', 'mousedown', 'touchstart', 'touchend', 'mousemove'].forEach(function (ev) {
         sh.addEventListener(ev, function (e) { e.stopPropagation(); }, { passive: true });
@@ -2782,6 +3665,9 @@
     installImmoControls();
     setTimeout(installImmoControls, 800);
     setTimeout(installImmoControls, 2500);
+    // 手机版歌词三合一（默认原文 + 常开逐字 + 「译」开关）
+    installPhoneLyricSimp();
+    [600, 1500, 3000, 6000].forEach(function (ms) { setTimeout(installPhoneLyricSimp, ms); });
     // 左下角缩略封面「点即出图」（1.0.19）+ 长按重抓封面（1.0.20）
     installFooterCoverFast();
     setTimeout(installFooterCoverFast, 600);
@@ -2803,6 +3689,32 @@
     [500, 1200, 2400, 4000].forEach(function (ms) { setTimeout(installModeCycleOrder, ms); });
     // 左上角 logo 点开安卓版 GitHub 仓库（1.0.28）
     installLogoGithub();
+    // 手机版 1.0.0：首页底栏补「随机 / 译」，专辑页脚左端变返回
+    installHomeKeys();
+    installPFBackKey();
+    installPFKeys();
+    [400, 1200, 2500, 5000].forEach(function (ms) {
+      setTimeout(function () { installHomeKeys(); installPFBackKey(); installPFKeys(); syncHomeKeys(); }, ms);
+    });
+    setInterval(function () {
+      syncHomeKeys();
+      try { syncLibKeys(); } catch (e) {}
+    }, 1000);
+    // 手机版 1.0.0 第十二轮：顶栏「歌单」+ 列表长按加歌单
+    // 第十三轮：「＋」并进工具菜单（工具键换加号外观，菜单第一项 = 添加音乐文件夹）
+    installLibKeys();
+    installAddFolderItem();
+    installRowLongPress();
+    installImportSubmenuFix();
+    [400, 1200, 2500, 5000].forEach(function (ms) {
+      setTimeout(function () {
+        installLibKeys();
+        installAddFolderItem();
+        installRowLongPress();
+        installImportSubmenuFix();
+        syncLibKeys();
+      }, ms);
+    });
     [500, 1500, 3000].forEach(function (ms) { setTimeout(installLogoGithub, ms); });
     // 浮层弹窗可拖动、关闭即复位（1.0.33）
     installPanelDrag();
@@ -2902,7 +3814,7 @@
           '<button class="btn small ghost" data-mb-clear="thumb">清空缩略图</button>' +
           '<button class="btn small ghost" data-mb-clear="all">全部清空</button>' +
         '</div>' +
-        '<div class="mb-cache-hint">文件管理器里进：内部存储 → Android → media → cn.sunmanxu.musicsmx</div>';
+        '<div class="mb-cache-hint">文件管理器里进：内部存储 → Android → media → cn.sunmanxu.musicsmx.phone</div>';
       row.parentNode.insertBefore(box, row.nextSibling);
 
       // 桌面版那句「下方为封面歌词缓存路径」在安卓上不成立（下面改成只读信息卡了）
@@ -2927,7 +3839,7 @@
             if (!p) { toastBox('还没拿到路径，稍后再试'); return; }
             copyText(p).then(function (okCopy) {
               toastBox(okCopy
-                ? '路径已复制。文件管理器里进：内部存储 → Android → media → cn.sunmanxu.musicsmx'
+                ? '路径已复制。文件管理器里进：内部存储 → Android → media → cn.sunmanxu.musicsmx.phone'
                 : '复制失败，路径：' + p);
             });
           }).catch(function () { toastBox('拿不到路径'); });
@@ -3434,7 +4346,7 @@
   // 所以这里重写一份 cycleMode（挂在 window 上，app.js 内部的 cycleMode() 调用会解析到这个新函数，
   // 托盘/媒体键那条 cycle-mode 路径也跟着变），再把两个按钮克隆一遍换掉 app.js 绑定的旧 handler。
   const MODE_CYCLE = ['list', 'shuffle', 'one'];
-  const MODE_LABEL = { list: '列表循环', one: '单曲循环', shuffle: '随机播放' };
+  const MODE_LABEL = { list: '顺序循环', one: '单曲循环', shuffle: '随机播放' };
   function mbCycleMode() {
     try {
       const i = Math.max(0, MODE_CYCLE.indexOf(S.mode));
@@ -3810,3 +4722,124 @@
   }
 })();
 
+
+/* ==========================================================================
+ * 手机版补丁（2026-12-11）：软键盘遮挡弹窗
+ * WebView 是 overlay 键盘模式 —— manifest 的 windowSoftInputMode="adjustResize" 实测无效，
+ * 键盘弹起后 innerHeight 仍是 821，只有 visualViewport.height 缩到 502。
+ * 于是弹窗按 821 居中、底部按钮整块压进键盘下面。
+ * 这里只把「键盘占多高」写进 CSS 变量 --kb-h，由 android.css 的手机块把 .modal 改成
+ * calc(100% - var(--kb-h))，布局本身交给 CSS，不在这里动任何几何。
+ * ========================================================================== */
+(function installKeyboardInset() {
+  const vv = window.visualViewport;
+  if (!vv) return;
+  let raf = 0;
+  const apply = () => {
+    raf = 0;
+    const kb = Math.max(0, Math.round(innerHeight - vv.height - vv.offsetTop));
+    const val = kb > 40 ? kb + 'px' : '0px';
+    document.documentElement.style.setProperty('--kb-h', val);
+    document.documentElement.classList.toggle('kb-open', kb > 40);
+  };
+  const schedule = () => { if (!raf) raf = requestAnimationFrame(apply); };
+  vv.addEventListener('resize', schedule);
+  vv.addEventListener('scroll', schedule);
+  apply();
+})();
+
+/* 手机版开关：取消播放页「静置 5 秒自动淡出 + 自动进沉浸」。
+   app.js 的 pfSleep() 会先看这个标记，为真就直接返回 —— 界面一进去长什么样就一直
+   什么样，要沉浸只能自己点右上角那颗 ⛶。 */
+try { window.__mbNoAutoImmersive = true; } catch (e) {}
+
+/* ===== 手机版浮层管家 =====================================================
+   两件事，母本都没有：
+   1) 点弹窗外面（蒙层）自动收回 —— 母本给每个 .modal 都放了
+      <div class="modal-mask" data-close="xxx">，但只有一部分绑了监听，
+      手机上蒙层面积大、手指很容易落在框外，点了没反应会以为卡死。
+   2) 浮层互斥 —— 设置开着的时候再点排序，两个叠在一起互相遮挡。
+   统一在这里兜：点空白收掉全部；任何一个浮层/弹窗被打开时，把其他的关掉。 */
+(function installOverlayManager() {
+  var POPOVER_SEL = [
+    '#settings-modal', '.queue-panel', '#sort-menu', '#context-menu',
+    '#online-track-menu', '#lyrics-source-menu', '#audio-device-menu',
+    '#radio-context-menu', '#recycle-context-menu', '#import-history-submenu',
+    '#search-panel', '#mb-confirm'
+  ].join(',');
+
+  function isShown(el) {
+    if (!el || el.hidden) return false;
+    var cs = getComputedStyle(el);
+    // 不看 opacity：浮层有 0.2s 淡入，动画途中的 opacity 是 0，
+    // 那一瞬间点外面会被判成"没打开"从而漏关。
+    return cs.display !== 'none' && cs.visibility !== 'hidden';
+  }
+
+  function closePopover(el) {
+    if (!el) return;
+    var btn = null;
+    if (el.id === 'settings-modal') btn = el.querySelector('.modal-close');
+    else if (el.id === 'mb-confirm') btn = el.querySelector('[data-act="cancel"]');
+    else if (el.classList && el.classList.contains('queue-panel')) btn = el.querySelector('#btn-queue-close');
+    if (btn) { btn.click(); return; }
+    el.hidden = true;
+  }
+
+  function closeModal(m) {
+    if (!m) return;
+    var btn = m.querySelector('.modal-close');
+    if (btn) { btn.click(); return; }
+    var any = m.querySelector('[data-close]');
+    if (any) { any.click(); return; }
+    m.hidden = true;
+  }
+
+  function shownPopovers(except) {
+    return Array.prototype.filter.call(document.querySelectorAll(POPOVER_SEL), function (el) {
+      return el !== except && isShown(el);
+    });
+  }
+  function shownModals(except) {
+    return Array.prototype.filter.call(document.querySelectorAll('.modal'), function (m) {
+      return m !== except && isShown(m);
+    });
+  }
+
+  /* 1) 点空白处收回。按钮/输入框不碰 —— 那些的点击要交给各自的开关逻辑，
+        否则点「设置」会先被关掉再被打开，永远关不上。 */
+  document.addEventListener('click', function (e) {
+    var t = e.target;
+    if (!t || !t.closest) return;
+    if (t.closest(POPOVER_SEL) || t.closest('.modal-box')) return;
+    if (t.closest('button, input, textarea, select, label, a')) return;
+    // 点在蒙层上：只收最上面那一层弹窗
+    if (t.closest('.modal-mask')) {
+      var mm = t.closest('.modal');
+      if (mm) closeModal(mm);
+      return;
+    }
+    shownPopovers(null).forEach(closePopover);
+    var mods = shownModals(null);
+    if (mods.length) closeModal(mods[mods.length - 1]);
+  }, true);
+
+  /* 2) 互斥：谁刚打开，就把别人收掉 */
+  var mo = new MutationObserver(function (muts) {
+    for (var i = 0; i < muts.length; i++) {
+      var el = muts[i].target;
+      if (!el || !el.matches) continue;
+      if (!(el.matches('.modal') || el.matches(POPOVER_SEL))) continue;
+      if (!isShown(el)) continue;
+      shownPopovers(el).forEach(closePopover);
+      shownModals(el).forEach(closeModal);
+    }
+  });
+  var watch = function () {
+    Array.prototype.forEach.call(document.querySelectorAll('.modal,' + POPOVER_SEL), function (el) {
+      mo.observe(el, { attributes: true, attributeFilter: ['hidden', 'class', 'style'] });
+    });
+  };
+  if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', watch);
+  else watch();
+})();

@@ -41,3 +41,22 @@ desktop.ini
 docs-internal/
 NOTES/
 test/ui.xml
+
+# ---------------- 手机版实测产物（2026-12-11） ----------------
+# test/mobile 下是真机截图，200+ 张 130MB+，留在本地
+test/mobile/
+test/*.xml
+# 一次性探测脚本（数据分析用，结论已写进问题清单）
+test/probe*.js
+test/logInit*.js
+test/hook*.js
+test/chk.js
+test/clear.js
+test/cleanup.js
+test/readlog.js
+test/tapcheck.js
+test/searchtest.js
+test/dumpCanvas.js
+test/sorttest.js
+# 内部问题清单（同上面"内部文档不上传"的约定）
+*问题清单*.md
