@@ -4609,6 +4609,29 @@
     if (b) b.textContent = text;
   }
 
+  // Release 正文是 Markdown：这里只做"能读"的降级（去标题井号、去行内加粗/代码标记），
+  // 不引 markdown 渲染器 —— 手机上这只是一段说明文字。
+  function notesToPlain(md) {
+    return String(md || '')
+      .replace(/\r\n/g, '\n')
+      .replace(/^#{1,6}\s*/gm, '')
+      .replace(/\*\*([^*]+)\*\*/g, '$1')
+      .replace(/`([^`]+)`/g, '$1')
+      .replace(/^\s*[-*]\s+/gm, '· ')
+      .replace(/^\s*---+\s*$/gm, '')
+      .replace(/\n{3,}/g, '\n\n')
+      .trim();
+  }
+  function updNotes(md, title) {
+    const el = document.getElementById('mb-update-notes');
+    if (!el) return;
+    const body = notesToPlain(md);
+    if (!body) { el.hidden = true; el.textContent = ''; return; }
+    el.textContent = (title ? title + '\n' : '') + body;
+    el.hidden = false;
+    el.scrollTop = 0;
+  }
+
   function updCurrentVersion() {
     return (mb && mb.version ? String(mb.version).replace(/-android$/, '') : '');
   }
@@ -4620,6 +4643,7 @@
     UPD.installed = false;
     updBtn('检查中…');
     updBar(0, false);
+    updNotes('');
     updLine('正在查 GitHub 上的最新版本…', 'warn');
     mb.checkUpdate().then(function (r) {
       UPD.busy = false;
@@ -4632,14 +4656,17 @@
       UPD.info = r;
       const cur = (r.current && r.current.versionName) || UPD.currentVersion();
       const latest = r.tag || '';
+      const latestShow = String(latest).replace(/^(?:musicsmx-)?(?:android|phone)-v/i, 'v');
       if (cmpVer(latest, cur) > 0) {
         UPD.phase = 'ready';
         const size = r.asset ? fmtMB(r.asset.size) : '';
-        updLine('发现新版本 ' + String(latest).replace(/^(?:musicsmx-)?(?:android|phone)-v/i, 'v') + '（当前 ' + cur + (size ? '，安装包 ' + size : '') + '）', 'good');
+        updLine('发现新版本 ' + latestShow + '（当前 ' + cur + (size ? '，安装包 ' + size : '') + '）', 'good');
+        updNotes(r.notes, '本次更新内容：');
         updBtn('下载并安装');
       } else {
         UPD.phase = 'latest';
-        updLine('已是最新版本（' + cur + '，GitHub 上最新是 ' + String(latest).replace(/^(?:musicsmx-)?(?:android|phone)-v/i, 'v') + '）', 'good');
+        updLine('已是最新版本（' + cur + '，GitHub 上最新是 ' + latestShow + '）', 'good');
+        updNotes(r.notes, '当前版本 ' + latestShow + ' 的更新内容：');
       }
     }).catch(function (e) {
       UPD.busy = false;

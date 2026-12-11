@@ -1348,8 +1348,7 @@ textarea {
   background: rgba(255, 255, 255, 0.09);
   overflow: hidden;
   margin-top: 6px;
-}
-.mb-update-bar > i {
+}.mb-update-bar > i {
   display: block;
   height: 100%;
   width: 0;
@@ -1357,6 +1356,25 @@ textarea {
   border-radius: 2px;
   transition: width 0.2s linear;
 }
+
+/* 1.0.3：检查更新后，把 GitHub Release 里写的「本次更新」正文摊在状态行下面。
+   手机上设置面板本身可滚，这里再给个最大高度，长说明不会把按钮顶出屏幕。 */
+.mb-update-notes {
+  margin-top: 6px;
+  max-height: 132px;
+  overflow-y: auto;
+  -webkit-overflow-scrolling: touch;
+  font-size: 12px;
+  line-height: 1.6;
+  color: var(--text-dim);
+  padding: 8px 10px;
+  border-radius: 8px;
+  background: rgba(255, 255, 255, 0.03);
+  border: 1px solid var(--border);
+  white-space: pre-wrap;
+  word-break: break-word;
+}
+.mb-update-notes[hidden] { display: none; }
 
 /* ---------------- 1.0.30：设置里的「缓存位置」 ----------------
    桌面版那行是路径输入框，安卓隐藏后在原位插一块只读信息卡。
