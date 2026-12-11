@@ -315,6 +315,8 @@ const S = {
     // 真正持久化的是下面的 lyricOffsets[path]，切歌时按歌曲路径各自取值 —— 每首歌单独记住自己的调速。
     lyricOffset: 0,
     lyricOffsets: {},   // 歌曲路径 -> 该曲的歌词偏移秒数
+    // 确实没有歌词的歌：path -> 时间戳。后台补全 7 天内不再重试，避免每次开机又白跑一遍
+    lyricMiss: {},
     accent: '#ff6b3d',  // 主题强调色
     bgTheme: '#12141a', // 主题底色（界面背景）
     // 海报底色模式（2026-11-19 引入，2026-11-20 起为默认）：播放时主界面罩一层模糊海报氛围光。
@@ -4557,8 +4559,8 @@ async function fetchAndApplyLyrics(track, silent = false) {
     // 取失败时别让界面永远停在「正在获取歌词...」：
     // 以前 silent 的失败什么都不写，用户看到的就是一句正在获取，等到天荒地老。
     if (!ok) markLyricsMissing(track);
-    // 当前这首搞定了，顺手把下一首的歌词提前取好（真到切歌时就直接命中内存缓存）
-    if (ok) setTimeout(prefetchNextLyrics, 1200);
+    // 当前这首搞定了，顺手把接下来几首的歌词提前取好（真到切歌时就直接命中内存缓存）
+    if (ok) setTimeout(() => prefetchLyricsAhead(3), 900);
   }
 }
 
@@ -4592,39 +4594,155 @@ function nextTrackForPrefetch() {
   }
   return null;
 }
-function prefetchNextLyrics() {
+// 歌词缓存 key（与保存歌词时的 safeKey 一致）
+function lyricKeyOfTrack(t) {
+  return `${(t && t.artist) || ''} - ${(t && t.title) || ''}`
+    .toLowerCase().replace(/[\\/:*?"<>|]/g, '_').trim();
+}
+// 这首歌是否已经有词了（内存缓存 / 已落盘的 .lrc）
+function trackHasLyricsLocal(t) {
+  if (!t || !t.path) return false;
+  if (S.lyricsCache.has(t.path)) return true;
+  try {
+    if (S.localLyricsFiles && S.localLyricsFiles.has(lyricKeyOfTrack(t))) return true;
+  } catch (e) {}
+  return false;
+}
+// 取一首歌的词并落盘（预取和全库补全都走这里，逻辑只留一份）
+async function fetchLyricsToCache(t, force) {
+  if (!t || !t.path) return false;
+  if (!force && trackHasLyricsLocal(t)) return true;
+  if (S.fetchingLyrics.has(t.path) || lyricPrefetching.has(t.path)) return false;
+  lyricPrefetching.add(t.path);
+  try {
+    const res = await mb.fetchLyrics(t.artist, t.title, trackDurationSec(t));
+    if (!res || !res.ok || !res.lrc) {
+      // 记一笔「这首没词」，7 天内不再为它发请求
+      if (S.settings.lyricMiss) S.settings.lyricMiss[t.path] = Date.now();
+      return false;
+    }
+    const data = {
+      lrc: res.lrc,
+      tlyric: res.tlyric || '',
+      rlyric: res.rlyric || '',
+      yrc: res.yrc || '',
+      source: res.info?.source || ''
+    };
+    S.lyricsCache.set(t.path, data);
+    if (S.settings.saveLyrics) {
+      await mb.saveLyrics(
+        { lrc: data.lrc, tlyric: data.tlyric, rlyric: data.rlyric, yrc: data.yrc },
+        S.settings.cachePath || '', t.artist, t.title,
+        { songName: res.info?.songName || t.title, artist: res.info?.artist || t.artist }
+      );
+    }
+    if (S.settings.lyricMiss && S.settings.lyricMiss[t.path]) delete S.settings.lyricMiss[t.path];
+    return true;
+  } catch (e) {
+    return false;
+  } finally {
+    lyricPrefetching.delete(t.path);
+  }
+}
+
+// 预取接下来的几首（原来只预取 1 首，连点下一首时永远差一首，屏幕上就一直在取词）
+function upcomingTracksForPrefetch(limit) {
+  const out = [];
+  const n = S.tracks.length;
+  if (!n || S.currentRadio) return out;
+  const curPath = S.current >= 0 && S.tracks[S.current] ? S.tracks[S.current].path : '';
+  const push = (t) => {
+    if (!t || t.isPlaceholder || t.isMissing || !t.path) return;
+    if (t.path === curPath) return;
+    if (out.some(x => x.path === t.path)) return;
+    out.push(t);
+  };
+  // 手动队列优先
+  for (const p of S.queue) {
+    if (out.length >= limit) break;
+    push(S.tracks.find(x => x.path === p));
+  }
+  if (S.mode === 'shuffle') {
+    if (S.shuffleOrder.length !== n) { try { ensureShuffleOrder(); } catch (e) {} }
+    const byPath = new Map(S.tracks.map(t => [t.path, t]));
+    const len = S.shuffleOrder.length;
+    for (let i = 1; i <= len && out.length < limit; i++) {
+      push(byPath.get(S.shuffleOrder[(S.shufflePos + i) % len]));
+    }
+  }
+  for (let i = S.current + 1; i < n && out.length < limit; i++) push(S.tracks[i]);
+  return out;
+}
+function prefetchLyricsAhead(limit) {
   try {
     if (!S.settings || !S.settings.autoLyrics) return;
     if (!window.mb || !mb.fetchLyrics) return;
-    const t = nextTrackForPrefetch();
-    if (!t) return;
-    if (S.lyricsCache.has(t.path) || lyricPrefetching.has(t.path)) return;
-    const key = `${t.artist} - ${t.title}`.toLowerCase().replace(/[\\/:*?"<>|]/g, '_').trim();
-    if (S.localLyricsFiles && S.localLyricsFiles.has(key)) return;   // 本地已有词，不用取
-    lyricPrefetching.add(t.path);
-    (async () => {
-      try {
-        const res = await mb.fetchLyrics(t.artist, t.title, trackDurationSec(t));
-        if (!res || !res.ok || !res.lrc) return;
-        const data = {
-          lrc: res.lrc,
-          tlyric: res.tlyric || '',
-          rlyric: res.rlyric || '',
-          yrc: res.yrc || '',
-          source: res.info?.source || ''
-        };
-        S.lyricsCache.set(t.path, data);
-        if (S.settings.saveLyrics) {
-          await mb.saveLyrics(
-            { lrc: data.lrc, tlyric: data.tlyric, rlyric: data.rlyric, yrc: data.yrc },
-            S.settings.cachePath || '', t.artist, t.title,
-            { songName: res.info?.songName || t.title, artist: res.info?.artist || t.artist }
-          );
-        }
-      } catch (e) { /* 预取失败不影响播放，真切过去时还会再取一次 */ }
-      finally { lyricPrefetching.delete(t.path); }
-    })();
+    const list = upcomingTracksForPrefetch(limit || 3);
+    list.forEach((t, i) => {
+      if (trackHasLyricsLocal(t)) return;
+      // 错开一点，别把 3 个请求同时打出去
+      setTimeout(() => { fetchLyricsToCache(t, false); }, i * 700);
+    });
   } catch (e) { /* 预取是锦上添花，任何异常都吞掉 */ }
+}
+// 兼容旧调用点
+function prefetchNextLyrics() { prefetchLyricsAhead(3); }
+
+// ── 全库歌词后台补全 ─────────────────────────────────────────
+// 以前只有「播到哪首取哪首 + 预取下一首」，没播过的歌一律现场等网络，
+// 所以随机/顺序切歌时经常停在「正在获取歌词...」。
+// 这里在开机/导入新歌后，安静地把全库缺词的歌排队取一遍（并发 3），
+// 取到的当场落盘；下次启动就会在 scanLocalCache 里被扫到，切歌零等待。
+const lyricBackfill = { running: false, stop: false, ok: 0, fail: 0, total: 0 };
+let lyricBackfillTimer = 0;
+function lyricBackfillTargets() {
+  if (!S.tracks || !S.tracks.length) return [];
+  const miss = S.settings.lyricMiss || {};
+  const week = 7 * 24 * 3600 * 1000;
+  const now = Date.now();
+  return S.tracks.filter(t => t && t.path && !t.isPlaceholder && !t.isMissing
+    && (t.title || t.artist) && !trackHasLyricsLocal(t)
+    && !(miss[t.path] && now - miss[t.path] < week));
+}
+async function runLyricBackfill() {
+  if (lyricBackfill.running) return;
+  if (!S.settings || !S.settings.autoLyrics || !S.settings.saveLyrics) return;
+  if (!window.mb || !mb.fetchLyrics) return;
+  const targets = lyricBackfillTargets();
+  if (!targets.length) return;
+  lyricBackfill.running = true;
+  lyricBackfill.stop = false;
+  lyricBackfill.ok = 0;
+  lyricBackfill.fail = 0;
+  lyricBackfill.total = targets.length;
+  console.log(`后台补全歌词：${targets.length} 首待取`);
+  let cursor = 0;
+  const worker = async () => {
+    while (cursor < targets.length) {
+      if (lyricBackfill.stop) return;
+      const t = targets[cursor++];
+      if (!t || trackHasLyricsLocal(t)) continue;
+      const ok = await fetchLyricsToCache(t, false);
+      if (ok) lyricBackfill.ok++; else lyricBackfill.fail++;
+      await new Promise(r => setTimeout(r, 120));
+    }
+  };
+  try {
+    await Promise.all([worker(), worker(), worker()]);
+  } finally {
+    lyricBackfill.running = false;
+    const stopped = lyricBackfill.stop;
+    lyricBackfill.stop = false;
+    console.log(`后台补全歌词结束：成功 ${lyricBackfill.ok}，失败 ${lyricBackfill.fail}`);
+    try { saveConfig(); } catch (e) {}
+    if (!stopped && lyricBackfill.ok > 0) {
+      toast(`已后台缓存 ${lyricBackfill.ok} 首歌的歌词`);
+    }
+  }
+}
+function scheduleLyricBackfill(delay) {
+  clearTimeout(lyricBackfillTimer);
+  lyricBackfillTimer = setTimeout(() => { runLyricBackfill(); }, delay == null ? 12000 : delay);
 }
 
 // 空手而归时把空态文案改掉（只改「还是当前歌 + 确实没有词」的情况）
@@ -4657,7 +4775,9 @@ async function fetchAndApplyLyricsCore(track, silent = false) {
   if (S.localLyricsFiles.has(lyricsKey) && window.mb && window.mb.readLyricsFile) {
     try {
       const res = await window.mb.readLyricsFile(S.localLyricsFiles.get(lyricsKey));
-      if (res.ok && res.lrc && lrcTitleMatches(res.lrc, track.title)) {
+      // 安卓桥接历史上给的是 { ok, text }，桌面给 { ok, lrc }：两个字段都认，别再因此漏掉本地缓存
+      const lrcText = (res && (res.lrc || res.text)) || '';
+      if (res.ok && lrcText && lrcTitleMatches(lrcText, track.title)) {
         // 边车里存过这首的歌词调速：配置里按路径没记过才采用 —— 文件挪位置/换盘也能找回
         if (typeof res.offset === 'number' && Math.abs(res.offset) > 0.001) {
           const m = lyricOffsetsMap();
@@ -4669,7 +4789,7 @@ async function fetchAndApplyLyricsCore(track, silent = false) {
         }
         // 边车（.lrc.json）存在时会带上 tlyric/rlyric/yrc，这样逐字和音译不会因为走缓存就消失
         const lyricsData = {
-          lrc: res.lrc,
+          lrc: lrcText,
           tlyric: res.tlyric || '',
           rlyric: res.rlyric || '',
           yrc: res.yrc || '',
@@ -5614,6 +5734,8 @@ async function addPaths(paths, recursive = false) {
         hideScanStatus();
         toast(added > 0 ? '已添加 ' + added + ' 首曲目' : '没有发现新曲目');
         saveConfig();
+        // 新导入的歌没有歌词：等扫描/排序落定后在后台补齐
+        if (added > 0) scheduleLyricBackfill(8000);
         resolve();
       }
     }
@@ -12264,6 +12386,8 @@ applyVolume();
         // 恢复的缺失条目 / 导入顺序必须补一次渲染：上面 renderList 只在 lastTrack 分支调用，
         // 无 lastTrack 时列表会停留在扫描快照，缺失条目不上屏
         renderList();
+        // 启动装载完：后台把全库缺词的歌补齐（15s 后再动，先让用户能马上播）
+        scheduleLyricBackfill(15000);
       }
     }, 100); // 延迟100ms，让UI先渲染完成
   } catch (e) {

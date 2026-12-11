@@ -816,7 +816,44 @@
     cacheInfo: function () { return nativeCall('cacheInfo', {}); },
     clearCache: function (what) { return nativeCall('clearCache', { what: what || 'all' }); },
     openCacheDir: function (which) { return nativeCall('openCacheDir', { which: which || 'cover' }); },
-    readLyricsFile: function (filePath) { return nativeCall('readLyricsFile', { filePath: filePath }); },
+    // 原生侧返回的是 { ok, text }，app.js 读的是 { lrc, tlyric... }。
+    // 以前这里原样透传，app.js 的 `res.ok && res.lrc` 永远为假 —— 盘上明明有 .lrc，
+    // 每次切歌还是重新联网取词（用户反馈的「怎么还要现下载」就是这个）。
+    // 这里统一成 app.js 的字段，并把 .lrc.json 边车里的翻译/音译/逐字一起带回来。
+    readLyricsFile: function (filePath) {
+      const pick = function (r) {
+        r = r || {};
+        const text = r.lrc || r.text || '';
+        return {
+          ok: !!text,
+          lrc: text,
+          tlyric: r.tlyric || '',
+          rlyric: r.rlyric || '',
+          yrc: r.yrc || '',
+          offset: typeof r.offset === 'number' ? r.offset : undefined
+        };
+      };
+      return nativeCall('readLyricsFile', { filePath: filePath }).then(function (r) {
+        const out = pick(r);
+        if (!out.ok || out.tlyric || out.rlyric || out.yrc || !filePath) return out;
+        // 边车（.lrc.json）里有翻译时才补读一次；没有就保持原样
+        return nativeCall('readLyricsFile', { filePath: filePath + '.json' })
+          .then(function (s) {
+            const raw = (s && (s.text || s.lrc)) || '';
+            if (!raw) return out;
+            try {
+              const j = JSON.parse(raw);
+              if (j.lrc) out.lrc = j.lrc;
+              out.tlyric = j.tlyric || '';
+              out.rlyric = j.rlyric || '';
+              out.yrc = j.yrc || '';
+              out.ok = !!out.lrc;
+            } catch (e) {}
+            return out;
+          })
+          .catch(function () { return out; });
+      });
+    },
     saveCover: function (dataUrl, saveDir, artist, title) {
       return nativeCall('saveCover', { dataUrl: dataUrl, saveDir: saveDir || '', artist: artist || '', title: title || '' })
         .then(function (r) {
