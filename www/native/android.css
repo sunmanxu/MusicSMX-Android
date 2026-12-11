@@ -3082,3 +3082,54 @@ textarea {
   color: var(--text-dim);
 }
 .modal-foot .btn.ghost:active { background: rgba(255, 255, 255, 0.07); color: var(--text); }
+
+/* ================= §39 手机歌单面板：可删除 + 弹窗收窄（2026-12-11） =========
+   ① 手机上侧边栏是 display:none，歌单只存在于顶栏那颗「歌单」面板里，而这个
+      面板的每一行只有"点一下筛选"，删除只挂在桌面侧栏的右键菜单上 → 手机上
+      新建的歌单没有任何删除入口。这里在每行右侧补一个 ×（二次确认后删除）。
+   ② 新建歌单走的是 #input-modal，HTML 里写死 width:560px，手机上被兜成
+      整屏宽。跟「刷新完成」对齐：屏宽 - 72、最宽 330；确认弹窗同宽，
+      这样"新建 → 确认删除"两个弹窗宽度一致，不会一大一小跳。 */
+@media (max-width: 560px) {
+  #mb-pl-sheet .mb-pl-row .mb-pl-del {
+    flex-shrink: 0;
+    width: 26px;
+    height: 26px;
+    margin-left: 2px;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    border-radius: 50%;
+    background: rgba(255, 255, 255, 0.06);
+    color: var(--text-faint, #5a5f70);
+    font-size: 15px;
+    line-height: 1;
+  }
+  #mb-pl-sheet .mb-pl-row .mb-pl-del:active {
+    background: rgba(244, 82, 61, 0.18);
+    color: #f4523d;
+  }
+
+  #input-modal .modal-box,
+  #confirm-modal .modal-box {
+    width: calc(100vw - 72px) !important;
+    max-width: 330px !important;
+    min-width: 0 !important;
+    border-radius: 16px;
+  }
+  #input-modal .modal-head,
+  #confirm-modal .modal-head { padding: 12px 14px; font-size: 13.5px; }
+  #input-modal .modal-body { padding: 14px 15px; }
+  #input-modal #input-field {
+    height: 46px;
+    min-height: 46px;
+    resize: none !important;
+    font-size: 13.5px;
+  }
+  #input-modal .modal-body > div:last-child { margin-top: 12px !important; }
+  #input-modal .modal-body .btn,
+  #confirm-modal .modal-foot .btn { height: 34px; padding: 0 15px; font-size: 13px; }
+  #confirm-modal .confirm-box { padding: 18px 16px 14px; }
+  #confirm-modal .confirm-title { font-size: 15px; }
+  #confirm-modal .confirm-text { font-size: 12.5px; line-height: 1.7; }
+}

@@ -3051,7 +3051,34 @@
       const ct = document.createElement('span');
       ct.className = 'mb-pl-cnt';
       ct.textContent = node.count;
-      row.append(nm, ct);
+      // 删除歌单：手机上没有侧边栏，右键菜单摸不到，所以每行右侧放一个 ×
+      // （点 x → 二次确认 → deletePlaylist → 重开面板刷新列表）
+      const del = document.createElement('span');
+      del.className = 'mb-pl-del';
+      del.textContent = '×';
+      del.title = '删除歌单';
+      del.addEventListener('click', async function (e) {
+        e.stopPropagation();
+        e.preventDefault();
+        const pl = node.pl;
+        let kids = [];
+        try { if (typeof childPlaylists === 'function') kids = childPlaylists(pl.id) || []; } catch (err) {}
+        const msg = kids.length
+          ? '确定删除歌单「' + pl.name + '」吗？它的 ' + kids.length + ' 个子歌单会一起删除。'
+          : '确定删除歌单「' + pl.name + '」吗？（不会删除磁盘上的歌曲文件）';
+        let ok = false;
+        try { ok = await showConfirm('删除歌单', msg); } catch (err) {}
+        if (!ok) return;
+        try {
+          if (S && S.activePlaylist === pl.id) {
+            if (typeof showAllMusicView === 'function') showAllMusicView();
+          }
+          if (typeof deletePlaylist === 'function') deletePlaylist(pl.id);
+          if (typeof toast === 'function') toast('歌单已删除：' + pl.name);
+        } catch (err) {}
+        mbOpenPlSheet();
+      });
+      row.append(nm, ct, del);
       row.addEventListener('click', function (e) {
         e.stopPropagation();
         mbPickPlaylist(node.pl.id);
