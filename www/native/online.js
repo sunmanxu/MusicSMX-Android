@@ -1018,73 +1018,66 @@ function alignTlyricToLrc(lrc, tlyric) {
   return out.join('\n');
 }
 
-// 主函数：依次尝试多个来源，优先返回有翻译的歌词
+// 单源超时保护：某个源抽风（域名被墙/接口卡死）时不能让整条链子一起等
+function withTimeout(promise, ms) {
+  return new Promise(function (resolve, reject) {
+    let done = false;
+    const timer = setTimeout(function () {
+      if (done) return;
+      done = true;
+      resolve(null);           // 超时按"这个源没有"处理，继续下一个
+    }, ms);
+    Promise.resolve(promise).then(function (v) {
+      if (done) return;
+      done = true; clearTimeout(timer); resolve(v);
+    }, function (e) {
+      if (done) return;
+      done = true; clearTimeout(timer); reject(e);
+    });
+  });
+}
+
+// 主函数：按固定优先级依次尝试来源，第一个命中的直接用
+// 1.0.2 起默认顺序改为 QQ音乐 → 网易云音乐 → 酷狗音乐 → 酷我音乐（后者是兜底的"自动"）
+// 以前是"谁先给带翻译的歌词就用谁"，会把高优先级源好不容易拿到的原文顶掉，
+// 而且为了等翻译要串行跑完 4 个源再叠变体重试，切歌时界面就一直卡在"正在获取歌词"。
+// 现在一命中就返回，译文交给 app.js 的 autoFillTranslation 在后台跨源补。
 // duration（秒）用于时长约束；返回前再校验一次歌名，宁缺毋滥
 async function searchLyrics(artist, title, duration) {
   artist = cleanMeta(artist);
   if (!artist && !title) return null;
   const sources = [
-    { name: '网易云音乐', fn: searchLyricsNetEase },
     { name: 'QQ音乐', fn: searchLyricsQQ },
+    { name: '网易云音乐', fn: searchLyricsNetEase },
     { name: '酷狗音乐', fn: searchLyricsKugou },
     { name: '酷我音乐', fn: searchLyricsKuwo }
   ];
-  let firstResult = null; // 第一个有歌词的结果（可能没有翻译）
-  let otherTlyric = '';   // 其他来源拿到的译文（用于给无译文的结果跨源补全）
   const variants = titleVariants(title);
   if (!variants.length && String(title || '').trim()) variants.push(String(title).trim());
   for (let round = 0; round < variants.length; round++) {
     const qTitle = variants[round];
-    // 第二轮开始只是变体重试：上一轮已经拿到可用的原文，就别再拿变体去覆盖它
-    const allowTake = round === 0;
     for (const src of sources) {
       try {
-        const result = await src.fn(artist, qTitle, duration);
+        const result = await withTimeout(src.fn(artist, qTitle, duration), 8000);
         if (result && result.lrc && result.lrc.trim().length >= 10) {
           // 兜底校验：匹配回来的歌名对不上就丢弃（防再次错配缓存）
           if (result.songName && titleMatchScore(qTitle, result.songName) < TITLE_ACCEPT) continue;
-          const hasTranslation = result.tlyric && result.tlyric.trim().length > 0;
-          // 有译文就记下来（哪怕这首歌不被选中，译文也能给选中的那首补全）
-          if (hasTranslation && !otherTlyric) otherTlyric = result.tlyric;
-          // 有翻译的直接返回（优先）
-          if (hasTranslation) {
-            return {
-              lrc: result.lrc,
-              tlyric: result.tlyric || '',
-              rlyric: result.rlyric || '',
-              yrc: result.yrc || '',
-              source: result.source || src.name,
-              songName: result.songName || '',
-              artist: result.artist || ''
-            };
-          }
-          // 没有翻译的记录下来，继续尝试下一个来源
-          if (!firstResult && allowTake) {
-            firstResult = {
-              lrc: result.lrc,
-              tlyric: result.tlyric || '',
-              rlyric: result.rlyric || '',
-              yrc: result.yrc || '',
-              source: result.source || src.name,
-              songName: result.songName || '',
-              artist: result.artist || ''
-            };
-          }
+          return {
+            lrc: result.lrc,
+            tlyric: result.tlyric || '',
+            rlyric: result.rlyric || '',
+            yrc: result.yrc || '',
+            source: result.source || src.name,
+            songName: result.songName || '',
+            artist: result.artist || ''
+          };
         }
       } catch (e) {
         // 继续尝试下一个来源
       }
     }
-    // 第一轮就有结果且已有译文，够了；没译文则用变体再试一轮，看能不能拿到更好的
-    if (firstResult && otherTlyric) break;
   }
-  // 所有来源都没有翻译，返回第一个有歌词的结果
-  // 但若其他来源有译文（只是它的原文没被选中），把译文时间轴对齐后合并进来
-  if (firstResult && !firstResult.tlyric && otherTlyric) {
-    const aligned = alignTlyricToLrc(firstResult.lrc, otherTlyric);
-    if (aligned) firstResult.tlyric = aligned;
-  }
-  return firstResult;
+  return null;
 }
 
 // 按指定来源获取歌词（用于手动切换来源）
@@ -1100,7 +1093,7 @@ async function searchLyricsFromSource(sourceName, artist, title, duration) {
   const fn = sources[sourceName];
   if (!fn) return null;
   try {
-    const result = await fn(artist, title, duration);
+    const result = await withTimeout(fn(artist, title, duration), 8000);
     if (result && result.lrc && result.lrc.trim().length >= 10) {
       if (result.songName && titleMatchScore(title, result.songName) < TITLE_ACCEPT) return null;
       return {

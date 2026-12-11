@@ -4452,7 +4452,7 @@ function applyLyricSourceFromData(data, suffix) {
 }
 // ---------- 跨源翻译补全 ----------
 // 有些英文歌当前词源只有原文没有译文，但其他词源有：自动逐源找译文并对齐时间轴补上
-const TRANS_FILL_ORDER = ['网易云音乐', 'QQ音乐', '酷狗音乐', '酷我音乐'];
+const TRANS_FILL_ORDER = ['QQ音乐', '网易云音乐', '酷狗音乐', '酷我音乐'];
 const transFilling = new Set();   // 正在补翻译的 path，防重复触发
 
 // 把另一源的译文时间轴对齐到当前原文（±500ms 就近吸附，对不上的行丢弃）
@@ -4557,7 +4557,74 @@ async function fetchAndApplyLyrics(track, silent = false) {
     // 取失败时别让界面永远停在「正在获取歌词...」：
     // 以前 silent 的失败什么都不写，用户看到的就是一句正在获取，等到天荒地老。
     if (!ok) markLyricsMissing(track);
+    // 当前这首搞定了，顺手把下一首的歌词提前取好（真到切歌时就直接命中内存缓存）
+    if (ok) setTimeout(prefetchNextLyrics, 1200);
   }
+}
+
+// ── 歌词预取（1.0.2）：切歌瞬间不再等网络 ──────────────────────────────
+// 只预取「下一首」这一首，不刷全库；命中本地 .lrc 或已有缓存就不发网络请求。
+const lyricPrefetching = new Set();
+function nextTrackForPrefetch() {
+  if (S.currentRadio) return null;
+  const n = S.tracks.length;
+  if (n === 0) return null;
+  if (S.queue.length > 0) {
+    const qi = S.tracks.findIndex(t => t.path === S.queue[0]);
+    if (qi >= 0 && !S.tracks[qi].isPlaceholder) return S.tracks[qi];
+  }
+  const curPath = S.current >= 0 && S.tracks[S.current] ? S.tracks[S.current].path : '';
+  if (S.mode === 'shuffle') {
+    // 随机模式还没生成洗牌顺序时（刚启动/刚切模式）先补一份，否则永远算不出「下一首」
+    if (S.shuffleOrder.length !== S.tracks.length) { try { ensureShuffleOrder(); } catch (e) {} }
+    const byPath = new Map(S.tracks.map(t => [t.path, t]));
+    const len = S.shuffleOrder.length;
+    for (let i = 1; i <= len; i++) {
+      const p = (S.shufflePos + i) % len;
+      const t = byPath.get(S.shuffleOrder[p]);
+      if (t && !t.isPlaceholder && t.path !== curPath) return t;
+    }
+    // 洗牌顺序还是没有可用项（比如只剩当前这首）：退回自然顺序
+  }
+  for (let i = S.current + 1; i < n; i++) {
+    const t = S.tracks[i];
+    if (t && !t.isPlaceholder) return t;
+  }
+  return null;
+}
+function prefetchNextLyrics() {
+  try {
+    if (!S.settings || !S.settings.autoLyrics) return;
+    if (!window.mb || !mb.fetchLyrics) return;
+    const t = nextTrackForPrefetch();
+    if (!t) return;
+    if (S.lyricsCache.has(t.path) || lyricPrefetching.has(t.path)) return;
+    const key = `${t.artist} - ${t.title}`.toLowerCase().replace(/[\\/:*?"<>|]/g, '_').trim();
+    if (S.localLyricsFiles && S.localLyricsFiles.has(key)) return;   // 本地已有词，不用取
+    lyricPrefetching.add(t.path);
+    (async () => {
+      try {
+        const res = await mb.fetchLyrics(t.artist, t.title, trackDurationSec(t));
+        if (!res || !res.ok || !res.lrc) return;
+        const data = {
+          lrc: res.lrc,
+          tlyric: res.tlyric || '',
+          rlyric: res.rlyric || '',
+          yrc: res.yrc || '',
+          source: res.info?.source || ''
+        };
+        S.lyricsCache.set(t.path, data);
+        if (S.settings.saveLyrics) {
+          await mb.saveLyrics(
+            { lrc: data.lrc, tlyric: data.tlyric, rlyric: data.rlyric, yrc: data.yrc },
+            S.settings.cachePath || '', t.artist, t.title,
+            { songName: res.info?.songName || t.title, artist: res.info?.artist || t.artist }
+          );
+        }
+      } catch (e) { /* 预取失败不影响播放，真切过去时还会再取一次 */ }
+      finally { lyricPrefetching.delete(t.path); }
+    })();
+  } catch (e) { /* 预取是锦上添花，任何异常都吞掉 */ }
 }
 
 // 空手而归时把空态文案改掉（只改「还是当前歌 + 确实没有词」的情况）
