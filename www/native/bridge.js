@@ -4318,7 +4318,7 @@
   // ---------------- 1.0.28：左上角 logo → 安卓版仓库 ----------------
   // app.js 里给 #logo-home 绑的是桌面版仓库（https://github.com/sunmanxu/MusicSMX），
   // 安卓版点进去会跑到隔壁仓库；这里克隆节点换掉那个 handler，改跳安卓版仓库。
-  const ANDROID_REPO_URL = 'https://github.com/sunmanxu/MusicSMX-Android-HD';
+  const ANDROID_REPO_URL = 'https://github.com/sunmanxu/MusicSMX-Android';
   function installLogoGithub() {
     try {
       const logo = document.getElementById('logo-home');
@@ -4538,8 +4538,8 @@
   const UPD = { phase: 'idle', info: null, path: null, apk: null, busy: false, installed: false };
 
   function verParts(v) {
-    // 'android-v1.0.20' / 'v1.0.20' / '1.0.20' / '1.0.3-beta' 都能吃
-    const s = String(v || '').replace(/^android-/i, '').replace(/^v/i, '');
+    // 'android-v1.0.20' / 'phone-v1.0.0' / 'v1.0.20' / '1.0.20' / '1.0.3-beta' 都能吃
+    const s = String(v || '').replace(/^(android|phone)-/i, '').replace(/^v/i, '');
     const m = s.match(/^(\d+(?:\.\d+)*)/);
     if (!m) return null;
     return m[1].split('.').map(function (x) { return parseInt(x, 10) || 0; });
@@ -4603,11 +4603,11 @@
       if (cmpVer(latest, cur) > 0) {
         UPD.phase = 'ready';
         const size = r.asset ? fmtMB(r.asset.size) : '';
-        updLine('发现新版本 ' + String(latest).replace(/^android-v/i, 'v') + '（当前 ' + cur + (size ? '，安装包 ' + size : '') + '）', 'good');
+        updLine('发现新版本 ' + String(latest).replace(/^(android|phone)-v/i, 'v') + '（当前 ' + cur + (size ? '，安装包 ' + size : '') + '）', 'good');
         updBtn('下载并安装');
       } else {
         UPD.phase = 'latest';
-        updLine('已是最新版本（' + cur + '，GitHub 上最新是 ' + String(latest).replace(/^android-v/i, 'v') + '）', 'good');
+        updLine('已是最新版本（' + cur + '，GitHub 上最新是 ' + String(latest).replace(/^(android|phone)-v/i, 'v') + '）', 'good');
       }
     }).catch(function (e) {
       UPD.busy = false;
@@ -4705,7 +4705,7 @@
       // 状态机：idle/检查完但没新版 → 重新检查；有新版 → 下载安装；签名冲突 → 去网页
       if (UPD.phase === 'ready') { doDownloadAndInstall(); return; }
       if (UPD.phase === 'sigMismatch') {
-        const url = (UPD.info && UPD.info.htmlUrl) || 'https://github.com/sunmanxu/MusicSMX-Android-HD/releases';
+        const url = (UPD.info && UPD.info.htmlUrl) || 'https://github.com/sunmanxu/MusicSMX-Android/releases';
         mb.openUpdatePage(url);
         return;
       }

@@ -2037,12 +2037,14 @@ textarea {
      手机上它是死重：左端白占 36px 把整排往右顶，play 中心从 185 跑到 205。 */
   #player .btns::before { display: none; }
 
-  /* ---- 36.9 「检查更新」整段收掉 ----------------------------------------
-     bridge.js 里 ANDROID_REPO_URL 指向平板 HD 仓库（MusicSMX-Android-HD），
-     手机版点了会下到平板包，装上去包名冲突/版本错乱。这里连按钮带说明一起藏，
-     等以后有了手机版自己的 release 再来开。 */
-  #btn-check-update,
-  #mb-update-line { display: none !important; }
+  /* ---- 36.9 「检查更新」重新接回（2026-12-11） ---------------------------
+     这段原来把按钮和说明整块藏掉：Updater.REPO 指向平板 HD 仓库，手机版点下去
+     会拿到平板包（包名不同，装不上）。手机版仓库 sunmanxu/MusicSMX-Android
+     建好、Updater.REPO 与 bridge.js 的 ANDROID_REPO_URL 都换过来之后重新开放。
+     页脚两颗按钮 1:1 分宽、40 高；仓库里还没有 Release 时，点下去只会显示一句
+     「检查失败…（仓库还没发过 Release）」，属预期行为。 */
+  #settings-modal .settings-pop-foot { gap: 10px; }
+  #settings-modal .settings-pop-foot .btn { flex: 1 1 0; min-width: 0; height: 40px; }
 
   /* ---- 36.11 设置面板里的小控件补齐热区 ----------------------------------
      底部「清空封面歌词 / 清空缩略图 / 全部清空」「暂停」这几个 .btn.small 只有 26px 高，

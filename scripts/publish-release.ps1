@@ -10,7 +10,7 @@
 #
 # 做三件事：
 #   1) 校对本机有没有 MusicSMX-<版本>-debug.apk
-#   2) 建/复用 tag `android-v<版本>` 的 Release，说明取自 README 对应版本段
+#   2) 建/复用 tag `phone-v<版本>` 的 Release，说明取自 README 对应版本段
 #   3) 删掉同名旧资产，再上传这次的 APK
 #
 # 为什么不用 CI 自动发布：runner 上的 debug 签名每次都是临时生成的，和真机上的签名不同，
@@ -22,7 +22,7 @@ param(
 )
 
 $ErrorActionPreference = 'Stop'
-$repo = 'sunmanxu/MusicSMX-Android-HD'
+$repo = 'sunmanxu/MusicSMX-Android'
 $root = Split-Path -Parent $PSScriptRoot
 $gradle = Join-Path $root 'android\app\build.gradle'
 $readme = Join-Path $root 'README.md'
@@ -30,7 +30,7 @@ $readme = Join-Path $root 'README.md'
 $ver = (Select-String -Path $gradle -Pattern 'versionName\s+"([^"]+)"' | Select-Object -First 1).Matches[0].Groups[1].Value
 if (-not $ver) { throw "读不到 versionName：$gradle" }
 $code = (Select-String -Path $gradle -Pattern 'versionCode\s+(\d+)' | Select-Object -First 1).Matches[0].Groups[1].Value
-$tag  = "android-v$ver"
+$tag  = "phone-v$ver"
 $apk  = Join-Path $root "MusicSMX-$ver-debug.apk"
 
 Write-Host "版本 $ver (versionCode $code) → tag $tag"
