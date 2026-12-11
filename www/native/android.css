@@ -2590,13 +2590,18 @@ textarea {
   #player #mb-home-shuffle svg,
   #player-full #mb-pf-shuffle svg { width: 19px; height: 19px; }
   /* 开态：两页同一条。注意上面基础规则带了两个 id，这里必须同权重压回来，
-     否则 .on 会被基础色的 .72 盖住（真机上就是「点了不亮」） */
+     否则 .on 会被基础色的 .72 盖住（真机上就是「点了不亮」）
+     2026-12-11：「译」这颗是文字，text-shadow 的 10px 光晕在深色底上就是
+     一圈圆形的白雾，用户看着像「点完留个圆底」—— 只提亮，不加光晕。 */
   #player #mb-home-shuffle.on,
-  #player-full #mb-pf-shuffle.on,
+  #player-full #mb-pf-shuffle.on {
+    color: #fff;
+    text-shadow: 0 0 10px rgba(255, 255, 255, 0.45);
+  }
   #player #mb-home-trans.on,
   #player-full #mb-trans-btn.on {
     color: #fff;
-    text-shadow: 0 0 10px rgba(255, 255, 255, 0.45);
+    text-shadow: none;
   }
   #player #mb-home-shuffle.on svg,
   #player-full #mb-pf-shuffle.on svg { filter: drop-shadow(0 0 7px rgba(255, 255, 255, 0.5)); }
