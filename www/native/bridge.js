@@ -734,7 +734,7 @@
   const AUDIO_RE = /\.(mp3|flac|wav|ogg|oga|opus|m4a|aac|mp4|webm|aif|aiff)$/i;
 
   const mb = {
-    version: '1.0.0-android',
+    version: '1.0.1-android',
 
     // ---- 曲库 ----
     pickFolders: function () {
@@ -1506,9 +1506,12 @@
 
     // 1.0.9：角落版本号（用户要求"在某一个角落能看到当前版本"）。
     // 挂在左侧栏最底部（sticky，滚动时不跑），小字、低对比，不抢视线。
-    if (!document.getElementById('mb-corner-ver')) {
-      try {
-        const ver = String(mb.version || '1.0.9-android').replace('-android', '');
+    // 设置面板标题后面那枚 #mb-ver-chip 也在这里同步，别让它一直是写死的旧号。
+    try {
+      const ver = String(mb.version || '').replace(/-android$/, '') || '1.0.1';
+      const chip = document.getElementById('mb-ver-chip');
+      if (chip) chip.textContent = '手机版 ' + ver;
+      if (!document.getElementById('mb-corner-ver')) {
         const box = document.createElement('div');
         box.id = 'mb-corner-ver';
         box.textContent = '手机版 v' + ver;
@@ -1516,8 +1519,8 @@
         const sb = document.getElementById('sidebar');
         if (sb) sb.appendChild(box);
         else (document.getElementById('app') || document.body).appendChild(box);
-      } catch (e) {}
-    }
+      }
+    } catch (e) {}
 
     // 外链：拦截 mb.openExternal 与 window.open
     if (mb && mb.openExternal && !mb._mbWrapped) {
