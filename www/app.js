@@ -1841,13 +1841,8 @@ function createTrackRow(t, i, cur) {
   qBadge.textContent = getQualityInfo(t.path)?.label || '';
   qBadge.title = getQualityInfo(t.path)?.title || '';
   if (getQualityInfo(t.path)) cTitle.append(qBadge);
-  if (S.settings.fixedTracks && S.settings.fixedTracks[t.path]) {
-    const fixedBadge = document.createElement('span');
-    fixedBadge.className = 'fixed-badge';
-    fixedBadge.title = '已自动修复';
-    fixedBadge.innerHTML = '✓';
-    cTitle.append(fixedBadge);
-  }
+  // 「已自动修复」不再在列表里打绿勾：封面/歌词补全是基础动作，行里多一个标记只是干扰。
+  // fixedTracks 记录仍然保留（自动修复时用来跳过已处理过的歌），只是不上屏。
   if (S.settings.lockedTracks && S.settings.lockedTracks[t.path]) {
     const lockBadge = document.createElement('span');
     lockBadge.className = 'lock-badge';
