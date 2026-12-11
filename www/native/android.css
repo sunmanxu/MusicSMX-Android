@@ -2974,3 +2974,50 @@ textarea {
     background: var(--border, rgba(255, 255, 255, 0.07));
   }
 }
+
+
+/* ================= §37 1.0.4 首页细修（2026-12-11） =========================
+   ① 搜索框上下边对齐左上角 logo 图标。logo 是 28×28，搜索框原来是 38 高，
+      上下各多出 5px，看着"框比图标高一截"。外框压到 28、内距归零，因为
+      36.13 给 #search 挂过 min-height:34（当时为了让输入框自己也能点），
+      这里必须一起归零，否则 input 会把外框重新顶回 34。
+   ② 启动/刷新后的「刷新完成」结果弹窗，HTML 里写死 width:460px，手机上被
+      36.12 的 calc(100vw - 24px) 兜成"整屏宽的一张大脸"。收成屏宽 - 72、
+      最宽 330 的居中卡片，最高 58vh，正文自己在里面滚；"已移除歌曲"列表
+      的 200px 也收到 120，不让它把弹窗又撑高。 */
+@media (max-width: 560px) {
+  #topbar .search-wrap {
+    height: 28px !important;
+    min-height: 28px !important;
+    padding: 0 9px !important;
+    gap: 6px;
+    border-radius: 7px;
+  }
+  #topbar .search-wrap #search {
+    min-height: 0 !important;
+    height: 100%;
+    font-size: 12.5px;
+  }
+  #topbar .search-wrap > svg { width: 13px; height: 13px; flex-shrink: 0; }
+
+  #refresh-result-modal .modal-box {
+    width: calc(100vw - 72px) !important;
+    max-width: 330px !important;
+    min-width: 0 !important;
+    max-height: 58vh !important;
+    border-radius: 16px;
+  }
+  #refresh-result-modal .modal-head {
+    padding: 12px 14px;
+    font-size: 13.5px;
+  }
+  #refresh-result-modal .modal-body { padding: 14px 15px; }
+  #refresh-result-modal #refresh-result-summary {
+    font-size: 12.5px !important;
+    line-height: 1.7 !important;
+    margin-bottom: 12px !important;
+  }
+  #refresh-result-modal #refresh-removed-list { max-height: 120px !important; }
+  #refresh-result-modal .modal-foot { padding: 10px 15px 13px; }
+  #refresh-result-modal .modal-foot .btn { min-width: 88px; height: 32px; font-size: 13px; }
+}
