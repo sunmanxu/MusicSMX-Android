@@ -3021,3 +3021,64 @@ textarea {
   #refresh-result-modal .modal-foot { padding: 10px 15px 13px; }
   #refresh-result-modal .modal-foot .btn { min-width: 88px; height: 32px; font-size: 13px; }
 }
+
+
+/* ================= §38 1.0.4 按钮材质化（2026-12-11） =======================
+   问题：.btn 默认就是实心主题色，设置面板/弹窗里一排大绿块，跟磨砂背景
+   格格不入；主题色同时出现在播放键、进度条、按钮、HQ 标签上，重点全丢了。
+   做法（对齐 Material 3 / iOS / Spotify 的层级）：
+     · .btn          次操作 → 白 6% 底 + 1px 白 10% 边，文字用正文色，按下提亮
+     · .btn.ghost    更轻的操作 → 透明底 + 1px 白 12% 边，文字用次级色
+     · .btn.primary  主操作 → 唯一实心，主题色 + 白字 + 柔和投影，每屏一颗
+   半透明白会吃到背后的磨砂，看着才是同一块玻璃；纯色块会把背后的模糊切断。 */
+.btn {
+  height: 38px;
+  padding: 0 16px;
+  box-sizing: border-box;
+  border-radius: 10px;
+  background: rgba(255, 255, 255, 0.06);
+  border: 1px solid rgba(255, 255, 255, 0.10);
+  color: var(--text);
+  font-size: 12.5px;
+  font-weight: 500;
+  box-shadow: none;
+  transition: background 0.15s ease, border-color 0.15s ease, color 0.15s ease;
+}
+.btn:hover { background: rgba(255, 255, 255, 0.09); color: var(--text); filter: none; }
+.btn:active { background: rgba(255, 255, 255, 0.14); filter: none; }
+
+.btn.ghost {
+  background: transparent;
+  border-color: rgba(255, 255, 255, 0.12);
+  color: var(--text-dim);
+}
+.btn.ghost:hover { background: rgba(255, 255, 255, 0.06); color: var(--text); }
+
+.btn.primary {
+  background: var(--accent);
+  border-color: transparent;
+  color: #fff;
+  font-weight: 600;
+  box-shadow: 0 6px 16px color-mix(in srgb, var(--accent) 26%, transparent);
+}
+.btn.primary:active { filter: brightness(0.94); }
+
+/* 小号按钮（缓存清理那几颗）不跟着抬到 38，保持行内高度 */
+.btn.small {
+  height: auto;
+  min-height: 30px;
+  padding: 0 11px;
+  border-radius: 8px;
+  font-size: 11.5px;
+}
+
+/* 弹窗底部：左"稍后"这类走 .ghost，右主操作走 .primary，这里只统一高度 */
+.modal-foot .btn { height: 34px; padding: 0 15px; border-radius: 9px; }
+
+/* 弹窗底部的"稍后/取消"再降一档：纯文字，无底无边，避免两颗盒子并排打架 */
+.modal-foot .btn.ghost {
+  background: transparent;
+  border-color: transparent;
+  color: var(--text-dim);
+}
+.modal-foot .btn.ghost:active { background: rgba(255, 255, 255, 0.07); color: var(--text); }
