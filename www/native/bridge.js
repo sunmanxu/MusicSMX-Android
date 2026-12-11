@@ -10,6 +10,35 @@
   const IS_ANDROID = true;
   const NATIVE_PLUGIN = 'MusicBridge';
 
+  // ---------------- 音量：手机版只用系统音量 ---------------------------
+  // app.js 里 S.volume 默认 0.05（5%），本来是桌面那个 0-100 滑块的最小刻度。
+  // 手机上音量条早就删了，没人能把它调上去 → 用户听到的就是「声音特别小」。
+  // 这里把播放音量钉死 100%，音量完全交给手机侧键；暂停淡出/恢复的
+  // fadeVolumeTo 照旧跑，只是稳态目标恒为 1。
+  function mbLockVolume() {
+    try { if (typeof S !== 'undefined' && S) { S.volume = 1; S.muted = false; } } catch (e) {}
+    try {
+      const a = document.getElementById('audio');
+      if (a && a.volume !== 1) a.volume = 1;
+    } catch (e) {}
+    try {
+      if (typeof gaplessAudio !== 'undefined' && gaplessAudio && gaplessAudio.volume !== 1) gaplessAudio.volume = 1;
+    } catch (e) {}
+  }
+  try {
+    if (typeof targetVolume === 'function') targetVolume = function () { return 1; };
+  } catch (e) {}
+  mbLockVolume();
+  // 配置是异步读进来的（老配置里可能存着 0.05），多补几刀
+  [0, 150, 600, 1500, 3500].forEach(function (t) { setTimeout(mbLockVolume, t); });
+  // 播放事件兜底：任何把音量拉下来的路径（切歌、无缝播放、外部调用）都拉回 1
+  document.addEventListener('playing', function (e) {
+    const a = e.target;
+    if (!a || a.tagName !== 'AUDIO') return;
+    if (typeof tempAudio !== 'undefined' && a === tempAudio) return; // 试听单独算
+    if (a.volume !== 1) a.volume = 1;
+  }, true);
+
   // ---------------- 原生调用 ----------------
 
   // 原生注入有竞态：native-bridge.js 可能比页面脚本晚一点，所有调用统一等它就绪（最多 10 秒）
@@ -4538,8 +4567,8 @@
   const UPD = { phase: 'idle', info: null, path: null, apk: null, busy: false, installed: false };
 
   function verParts(v) {
-    // 'android-v1.0.20' / 'phone-v1.0.0' / 'v1.0.20' / '1.0.20' / '1.0.3-beta' 都能吃
-    const s = String(v || '').replace(/^(android|phone)-/i, '').replace(/^v/i, '');
+    // 'MusicSMX-Android-v1.0.20' / 'android-v1.0.20' / 'phone-v1.0.0' / 'v1.0.20' / '1.0.20' / '1.0.3-beta' 都能吃
+    const s = String(v || '').replace(/^(?:musicsmx-)?(?:android|phone)-/i, '').replace(/^v/i, '');
     const m = s.match(/^(\d+(?:\.\d+)*)/);
     if (!m) return null;
     return m[1].split('.').map(function (x) { return parseInt(x, 10) || 0; });
@@ -4603,11 +4632,11 @@
       if (cmpVer(latest, cur) > 0) {
         UPD.phase = 'ready';
         const size = r.asset ? fmtMB(r.asset.size) : '';
-        updLine('发现新版本 ' + String(latest).replace(/^(android|phone)-v/i, 'v') + '（当前 ' + cur + (size ? '，安装包 ' + size : '') + '）', 'good');
+        updLine('发现新版本 ' + String(latest).replace(/^(?:musicsmx-)?(?:android|phone)-v/i, 'v') + '（当前 ' + cur + (size ? '，安装包 ' + size : '') + '）', 'good');
         updBtn('下载并安装');
       } else {
         UPD.phase = 'latest';
-        updLine('已是最新版本（' + cur + '，GitHub 上最新是 ' + String(latest).replace(/^(android|phone)-v/i, 'v') + '）', 'good');
+        updLine('已是最新版本（' + cur + '，GitHub 上最新是 ' + String(latest).replace(/^(?:musicsmx-)?(?:android|phone)-v/i, 'v') + '）', 'good');
       }
     }).catch(function (e) {
       UPD.busy = false;

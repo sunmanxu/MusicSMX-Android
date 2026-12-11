@@ -11,6 +11,7 @@ on:
     tags:
       - 'android-v*'
       - 'phone-v*'
+      - 'MusicSMX-Android-v*'
   workflow_dispatch:
 
 permissions:
