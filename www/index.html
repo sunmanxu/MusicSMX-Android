@@ -6,6 +6,25 @@
 <title>MusicSMX</title>
 <link rel="stylesheet" href="style.css">
 <link rel="stylesheet" href="native/android.css">
+<!-- 手机端专属样式：默认停用，由下面的启动脚本 / bridge.js 按「界面模式」启用 -->
+<link rel="stylesheet" id="mb-phone-css" href="native/phone.css" media="not all">
+<script>
+/* 统一版：按「界面模式」在首屏绘制前就决定手机端样式是否生效，避免闪一下。
+   设置里保存时会同时把模式写进 localStorage（smx_ui_mode），原生配置里也有同一份。 */
+(function () {
+  try {
+    var pref = localStorage.getItem('smx_ui_mode') || 'auto';
+    var w = Math.max(window.innerWidth || 0, (window.screen && window.screen.width) || 0);
+    var phone = pref === 'phone' || (pref !== 'tablet' && w <= 600);
+    var l = document.getElementById('mb-phone-css');
+    if (l && phone) l.media = 'all';
+    document.documentElement.classList.toggle('mb-phone', phone);
+    document.documentElement.classList.toggle('mb-tablet', !phone);
+    window.__mbUiPref = pref;
+    window.__mbUiMode = phone ? 'phone' : 'tablet';
+  } catch (e) {}
+})();
+</script>
 <!-- hls.js 不再首屏加载：只在真的要播 / 检测 m3u8 电台时由 loadHls() 动态注入 -->
 </head>
 <body>
@@ -397,10 +416,18 @@
 <!-- 设置面板 -->
 <div id="settings-modal" class="theme-popover settings-pop" hidden>
   <div class="theme-popover-head settings-pop-head">
-    <span>设置 <small id="mb-ver-chip" style="font-size:11px;font-weight:400;opacity:.65;margin-left:8px;">手机版 1.0.0</small></span>
+    <span>设置 <small id="mb-ver-chip" style="font-size:11px;font-weight:400;opacity:.65;margin-left:8px;">MusicSMX</small></span>
     <button class="modal-close" data-close="settings">×</button>
   </div>
   <div class="settings-pop-body">
+      <div class="ui-mode-row">
+        <span class="ui-mode-label">界面模式</span>
+        <div class="ui-mode-seg" id="set-ui-mode" role="radiogroup" aria-label="界面模式">
+          <button type="button" class="ui-mode-btn" data-mode="auto" role="radio" aria-checked="true">自动</button>
+          <button type="button" class="ui-mode-btn" data-mode="phone" role="radio" aria-checked="false">手机端</button>
+          <button type="button" class="ui-mode-btn" data-mode="tablet" role="radio" aria-checked="false">平板端</button>
+        </div>
+      </div>
       <label class="settings-check-line">
         <input type="checkbox" id="set-auto-fetch">
         <span>自动获取封面与歌词:下方为封面歌词缓存路径</span>

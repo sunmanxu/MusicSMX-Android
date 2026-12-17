@@ -309,6 +309,9 @@ const S = {
     saveCover: true,
     saveLyrics: true,
     cachePath: '',
+    // 界面模式（统一版）：auto=按屏幕宽度自动判定 / phone=手机端 / tablet=平板端。
+    // 真正的判定与样式切换在 index.html 首屏脚本 + bridge.js（window.mbUi），这里只负责持久化。
+    uiMode: 'auto',
     wordLyrics: false,  // 逐字歌词（卡拉OK填充）：默认关，整行一起点亮
     lyricScale: 1,      // 全屏歌词字号倍率
     // 歌词同步微调（秒，正数=歌词提前显示）。lyricOffset 只代表"当前这首"的实时值，
@@ -1228,6 +1231,79 @@ function findSearchedSongTitle(kw, list) {
   return list.some(t => t && !t.isOnline && t.title && normalizeStr(t.title).includes(nkw));
 }
 
+// ---- 搜索相关度：让「Au」把 Audio 顶到第一，而不是按添加时间乱序 ----
+// 打分维度：命中字段（歌名 > 歌手 > 专辑）、命中形态（完全相同 > 前缀 > 词首 > 中间包含）、
+// 命中位置（越靠前越高）、目标长度（越短越高）。多个词（空格分隔）必须全部命中。
+const searchFieldCache = new WeakMap();
+
+function searchWords(s) {
+  return String(s || '').toLowerCase()
+    .split(/[^0-9a-z\u00c0-\u024f\u4e00-\u9fff]+/)
+    .filter(Boolean);
+}
+
+function searchFieldsOf(t) {
+  let f = searchFieldCache.get(t);
+  if (!f) {
+    const title = String(t.title || '');
+    const artist = String(t.artist || '');
+    const album = String(t.album || '');
+    f = {
+      title, artist, album,
+      nTitle: normalizeStr(title),
+      nArtist: normalizeStr(artist),
+      nAlbum: normalizeStr(album),
+      wTitle: searchWords(title),
+      wArtist: searchWords(artist),
+      wAlbum: searchWords(album),
+    };
+    searchFieldCache.set(t, f);
+  }
+  return f;
+}
+
+// 单字段打分：base 决定字段权重（歌名 600 / 歌手 400 / 专辑 200）
+function searchFieldScore(nTarget, words, nTok, tok, base) {
+  if (!nTarget) return 0;
+  const extra = Math.min(80, (nTarget.length - nTok.length) * 3);
+  if (nTarget === nTok) return base + 400;                    // 完全相同
+  if (nTarget.startsWith(nTok)) return base + 320 - extra;    // 前缀命中
+  if (words.some((w) => w === tok)) return base + 280 - extra; // 整词命中
+  if (words.some((w) => w.startsWith(nTok))) return base + 240 - extra; // 词首命中
+  const p = nTarget.indexOf(nTok);
+  if (p >= 0) return base + 140 - Math.min(80, p * 4) - Math.min(40, (nTarget.length - nTok.length) * 2);
+  return 0;
+}
+
+function searchTokenScore(t, tok) {
+  const nTok = normalizeStr(tok);
+  if (!nTok) return 0;
+  const f = searchFieldsOf(t);
+  const sTitle = searchFieldScore(f.nTitle, f.wTitle, nTok, tok, 600);
+  const sArtist = searchFieldScore(f.nArtist, f.wArtist, nTok, tok, 400);
+  const sAlbum = searchFieldScore(f.nAlbum, f.wAlbum, nTok, tok, 200);
+  const best = Math.max(sTitle, sArtist, sAlbum);
+  if (best <= 0) return 0;
+  // 多字段同时命中给一点加权（搜「周杰伦 稻香」这种更好排）
+  let bonus = 0;
+  if (sTitle > 0 && sArtist > 0) bonus += 30;
+  if (sTitle > 0 && sAlbum > 0) bonus += 15;
+  return best + bonus;
+}
+
+function searchRelevance(t, kw) {
+  if (!t || !kw) return 0;
+  const tokens = String(kw).trim().toLowerCase().split(/\s+/).filter(Boolean);
+  if (!tokens.length) return 0;
+  let score = 0;
+  for (const tok of tokens) {
+    const s = searchTokenScore(t, tok);
+    if (s <= 0) return 0;   // 多个词必须全部命中，否则不算匹配
+    score += s;
+  }
+  return score;
+}
+
 function computeView() {
   const kw = S.keyword.trim().toLowerCase();
   // 歌单视图：父歌单连带子歌单的曲目一起显示（Set 只建一次，避免每首歌遍历一遍）
@@ -1247,9 +1323,7 @@ function computeView() {
     // 缺失筛选（统计区「X 首缺失（占位）」右键进入）：占位 + 文件缺失保留条目都算「丢失」
     if (S.filterField === 'missing' && !t.isPlaceholder) return false;
     if (!kw) return true;
-    return t.title.toLowerCase().includes(kw)
-      || t.artist.toLowerCase().includes(kw)
-      || t.album.toLowerCase().includes(kw);
+    return searchRelevance(t, kw) > 0;
   });
   if (S.sortKey) {
     const k = S.sortKey, dir = S.sortDir;
@@ -1278,6 +1352,16 @@ function computeView() {
         return (x > y ? 1 : x < y ? -1 : 0) * dir;
       });
     }
+  }
+  // 搜索结果按相关度重排（同分看歌名长度、再保留原排序），搜索时不再受「添加时间」支配
+  if (kw && list.length > 1) {
+    const pool = list.map((t, i) => ({
+      t, i,
+      s: searchRelevance(t, kw),
+      len: String(t.title || '').length,
+    }));
+    pool.sort((a, b) => (b.s - a.s) || (a.len - b.len) || (a.i - b.i));
+    list = pool.map((x) => x.t);
   }
   // 歌手/专辑筛选追加网络歌曲（灰色行，排本地后面；搜索关键字同样过滤它们）
   if ((S.filterField === 'artist' || S.filterField === 'album')
@@ -8391,6 +8475,27 @@ function syncBgModeUI() {
   $('tp-ui-opacity-val').textContent = Math.round(uiTransparencyVal() * 100) + '%';
 }
 
+// 界面模式（统一版）：设置面板里「自动 / 手机端 / 平板端」三选一
+function currentUiPref() {
+  const m = S.settings && S.settings.uiMode;
+  return (m === 'phone' || m === 'tablet') ? m : 'auto';
+}
+function syncUiModeUI() {
+  const pref = currentUiPref();
+  document.querySelectorAll('#set-ui-mode .ui-mode-btn').forEach((b) => {
+    const on = b.dataset.mode === pref;
+    b.classList.toggle('active', on);
+    b.setAttribute('aria-checked', on ? 'true' : 'false');
+  });
+}
+document.querySelectorAll('#set-ui-mode .ui-mode-btn').forEach((btn) => {
+  btn.addEventListener('click', () => {
+    const m = btn.dataset.mode;
+    S.settings.uiMode = (m === 'phone' || m === 'tablet') ? m : 'auto';
+    syncUiModeUI();
+  });
+});
+
 $('btn-settings').addEventListener('click', async (e) => {
   e.stopPropagation();
   const pop = $('settings-modal');
@@ -8400,6 +8505,7 @@ $('btn-settings').addEventListener('click', async (e) => {
   $('desktop-lyric-menu').hidden = true;
   if (!$('batch-menu').hidden) { $('batch-menu').hidden = true; hideMenuOverlay(); }
   if (!opening) { pop.hidden = true; return; }
+  syncUiModeUI();
   // 封面/歌词合并为一个「自动获取」开关（autoCover/autoLyrics/saveCover/saveLyrics 联动）
   $('set-auto-fetch').checked = S.settings.autoCover !== false;
   $('set-cache-path').value = S.settings.cachePath || '';
@@ -8448,7 +8554,13 @@ $('btn-open-cache-path').addEventListener('click', async () => {
   }
 });
 
-$('btn-save-settings').addEventListener('click', () => {
+$('btn-save-settings').addEventListener('click', async () => {
+  // 界面模式：保存前先记下当前生效态，保存后若真变了就整页重载一次让界面换过去
+  const prevEffective = (window.mbUi && window.mbUi.getMode) ? window.mbUi.getMode() : null;
+  const uiPref = currentUiPref();
+  S.settings.uiMode = uiPref;
+  try { localStorage.setItem('smx_ui_mode', uiPref); } catch (e) {}
+  const nextEffective = (window.mbUi && window.mbUi.setPref) ? window.mbUi.setPref(uiPref) : null;
   // 「自动获取封面与歌词」单一开关：auto 联动 save（抓取结果统一入缓存文件夹）
   const autoFetch = $('set-auto-fetch').checked;
   S.settings.autoCover = autoFetch;
@@ -8473,8 +8585,15 @@ $('btn-save-settings').addEventListener('click', () => {
     renderLyricsLines();
   }
   $('settings-modal').hidden = true;
-  toast('设置已保存');
   saveConfig();
+  // 立刻落盘一份：后面可能要整页重载，别让 600ms 防抖把刚改的界面模式吞掉
+  try { if (window.mb && window.mb.setConfig) await window.mb.setConfig(buildConfigData()); } catch (e) {}
+  if (prevEffective && nextEffective && prevEffective !== nextEffective) {
+    toast('界面模式已切换，正在重新加载…');
+    setTimeout(() => { location.reload(); }, 200);
+  } else {
+    toast('设置已保存');
+  }
 });
 
 // 检查更新：占位入口，功能后续接入
@@ -12142,6 +12261,25 @@ applyVolume();
     if (cfg.settings && typeof cfg.settings === 'object') {
       Object.assign(S.settings, cfg.settings);
     }
+    // 界面模式以原生配置为准，同步到 localStorage（首屏同步读取用）；
+    // 若与本次启动读到的模式不一致（比如清过 localStorage 后又恢复了配置），整页重载一次生效。
+    try {
+      const wantMode = (S.settings.uiMode === 'phone' || S.settings.uiMode === 'tablet') ? S.settings.uiMode : 'auto';
+      S.settings.uiMode = wantMode;
+      let savedMode = null;
+      try { savedMode = localStorage.getItem('smx_ui_mode'); } catch (e) {}
+      if (savedMode !== wantMode) {
+        try { localStorage.setItem('smx_ui_mode', wantMode); } catch (e) {}
+        const bootPref = window.__mbUiPref || 'auto';
+        let guarded = false;
+        try { guarded = sessionStorage.getItem('smx_ui_reconcile') === '1'; } catch (e) {}
+        if (bootPref !== wantMode && !guarded) {
+          try { sessionStorage.setItem('smx_ui_reconcile', '1'); } catch (e) {}
+          location.reload();
+          return;
+        }
+      }
+    } catch (e) {}
     // 一次性迁移（2026-11-20 滑块拆分）：旧版 posterBgOpacity 同时管氛围层和表面透明度，
     // 新版拆成 posterIntensity（氛围浓度）+ uiTransparency（界面透明度）。只认磁盘里
     // 存在旧键且没有新键的配置：界面透明度=旧值，氛围强度维持默认 100（旧版氛围层全显）。

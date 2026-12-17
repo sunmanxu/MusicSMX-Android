@@ -10,11 +10,64 @@
   const IS_ANDROID = true;
   const NATIVE_PLUGIN = 'MusicBridge';
 
-  // ---------------- 音量：手机版只用系统音量 ---------------------------
+  // ---------------- 界面模式（统一版）：auto / phone / tablet ----------------
+  // 与 index.html 首屏脚本同一套判定：显式选了手机端/平板端就照办；
+  // 「自动」按视口宽度 <= 600px 判定为手机端。真正的模式同时写进原生配置
+  // settings.uiMode 和 localStorage（smx_ui_mode），前者持久化，后者给首屏同步读取。
+  function mbUiPref() {
+    try {
+      const v = localStorage.getItem('smx_ui_mode');
+      if (v === 'phone' || v === 'tablet') return v;
+    } catch (e) {}
+    return 'auto';
+  }
+  function mbCalcUiMode(pref) {
+    if (pref === 'phone' || pref === 'tablet') return pref;
+    // 「自动」按真实屏幕宽度判断：宽屏上切回自动时 WebView 可能还停在手机宽度，
+    // 用 screen.width 兜底，避免把平板误判成手机端。
+    const w = Math.max(window.innerWidth || 0, (window.screen && window.screen.width) || 0);
+    return w <= 600 ? 'phone' : 'tablet';
+  }
+  let MB_UI_PREF = mbUiPref();
+  let MB_UI_MODE = mbCalcUiMode(MB_UI_PREF);   // 'phone' | 'tablet'
+  let MB_IS_PHONE = MB_UI_MODE === 'phone';
+  function mbSyncUiChrome() {
+    const l = document.getElementById('mb-phone-css');
+    if (l) l.media = MB_IS_PHONE ? 'all' : 'not all';
+    document.documentElement.classList.toggle('mb-phone', MB_IS_PHONE);
+    document.documentElement.classList.toggle('mb-tablet', !MB_IS_PHONE);
+  }
+  // 让 app.js 的「界面模式」设置在保存后能立刻刷新这里的状态（随后整页 reload）
+  window.mbUi = {
+    getPref: function () { return MB_UI_PREF; },
+    getMode: function () { return MB_UI_MODE; },
+    isPhone: function () { return MB_IS_PHONE; },
+    setPref: function (pref) {
+      if (pref !== 'auto' && pref !== 'phone' && pref !== 'tablet') pref = 'auto';
+      try { localStorage.setItem('smx_ui_mode', pref); } catch (e) {}
+      MB_UI_PREF = pref;
+      MB_UI_MODE = mbCalcUiMode(pref);
+      MB_IS_PHONE = MB_UI_MODE === 'phone';
+      mbSyncUiChrome();
+      try { mbPushUiFrame(); } catch (e) {}
+      return MB_UI_MODE;
+    }
+  };
+  function mbPushUiFrame() {
+    try { nativeCall('setUiFrame', { mode: MB_UI_PREF }).catch(function () {}); } catch (e) {}
+  }
+  mbSyncUiChrome();
+  // 启动时把当前偏好同步给原生：宽屏选「手机端」时由原生把 WebView 收成手机宽度。
+  // Capacitor 插件注入有竞态，补两次重试避免首次调用被吞掉。
+  mbPushUiFrame();
+  setTimeout(mbPushUiFrame, 300);
+  setTimeout(mbPushUiFrame, 1200);
+
+  // ---------------- 音量：手机端只用系统音量 ---------------------------
   // app.js 里 S.volume 默认 0.05（5%），本来是桌面那个 0-100 滑块的最小刻度。
-  // 手机上音量条早就删了，没人能把它调上去 → 用户听到的就是「声音特别小」。
+  // 手机端音量条早就删了，没人能把它调上去 → 用户听到的就是「声音特别小」。
   // 这里把播放音量钉死 100%，音量完全交给手机侧键；暂停淡出/恢复的
-  // fadeVolumeTo 照旧跑，只是稳态目标恒为 1。
+  // fadeVolumeTo 照旧跑，只是稳态目标恒为 1。平板端不锁，保留原来的音量条。
   function mbLockVolume() {
     try { if (typeof S !== 'undefined' && S) { S.volume = 1; S.muted = false; } } catch (e) {}
     try {
@@ -25,19 +78,21 @@
       if (typeof gaplessAudio !== 'undefined' && gaplessAudio && gaplessAudio.volume !== 1) gaplessAudio.volume = 1;
     } catch (e) {}
   }
-  try {
-    if (typeof targetVolume === 'function') targetVolume = function () { return 1; };
-  } catch (e) {}
-  mbLockVolume();
-  // 配置是异步读进来的（老配置里可能存着 0.05），多补几刀
-  [0, 150, 600, 1500, 3500].forEach(function (t) { setTimeout(mbLockVolume, t); });
-  // 播放事件兜底：任何把音量拉下来的路径（切歌、无缝播放、外部调用）都拉回 1
-  document.addEventListener('playing', function (e) {
-    const a = e.target;
-    if (!a || a.tagName !== 'AUDIO') return;
-    if (typeof tempAudio !== 'undefined' && a === tempAudio) return; // 试听单独算
-    if (a.volume !== 1) a.volume = 1;
-  }, true);
+  if (MB_IS_PHONE) {
+    try {
+      if (typeof targetVolume === 'function') targetVolume = function () { return 1; };
+    } catch (e) {}
+    mbLockVolume();
+    // 配置是异步读进来的（老配置里可能存着 0.05），多补几刀
+    [0, 150, 600, 1500, 3500].forEach(function (t) { setTimeout(mbLockVolume, t); });
+    // 播放事件兜底：任何把音量拉下来的路径（切歌、无缝播放、外部调用）都拉回 1
+    document.addEventListener('playing', function (e) {
+      const a = e.target;
+      if (!a || a.tagName !== 'AUDIO') return;
+      if (typeof tempAudio !== 'undefined' && a === tempAudio) return; // 试听单独算
+      if (a.volume !== 1) a.volume = 1;
+    }, true);
+  }
 
   // ---------------- 原生调用 ----------------
 
@@ -1547,12 +1602,12 @@
     try {
       const ver = String(mb.version || '').replace(/-android$/, '') || '1.0.1';
       const chip = document.getElementById('mb-ver-chip');
-      if (chip) chip.textContent = '手机版 ' + ver;
+      if (chip) chip.textContent = (MB_IS_PHONE ? '手机端 ' : '平板端 ') + ver;
       if (!document.getElementById('mb-corner-ver')) {
         const box = document.createElement('div');
         box.id = 'mb-corner-ver';
-        box.textContent = '手机版 v' + ver;
-        box.title = 'MusicSMX 手机版 ' + ver;
+        box.textContent = (MB_IS_PHONE ? '手机端 v' : '平板端 v') + ver;
+        box.title = 'MusicSMX ' + (MB_IS_PHONE ? '手机端 ' : '平板端 ') + ver;
         const sb = document.getElementById('sidebar');
         if (sb) sb.appendChild(box);
         else (document.getElementById('app') || document.body).appendChild(box);
@@ -3609,7 +3664,7 @@
           '<span class="i-pause">' + IMMO_ICON.pause + '</span>' +
         '</button>' +
         '<button class="pf-immo-btn" id="pf-immo-next" title="下一首">' + IMMO_ICON.next + '</button>' +
-        '<button class="pf-immo-btn" id="pf-immo-fav" title="收藏">' + IMMO_ICON.fav + '</button>';
+        (MB_IS_PHONE ? '<button class="pf-immo-btn" id="pf-immo-fav" title="收藏">' + IMMO_ICON.fav + '</button>' : '');
       col.appendChild(box);
 
       // 点击一律 stopPropagation：不拦的话会冒到 #player-full 上触发 pfWake，
@@ -3629,26 +3684,47 @@
       forward('pf-immo-prev', 'pf-prev');
       forward('pf-immo-play', 'pf-play');
       forward('pf-immo-next', 'pf-next');
-      // 手机版：右边那颗收藏 → 直接转发给首页那颗 #mb-fav（收藏逻辑、曲库落盘都在那边）
-      forward('pf-immo-fav', 'mb-fav');
-      syncImmoFav();
-      // #mb-fav 的收藏态是靠 mb-fav-on 这个 class 表达的，盯住它，切换歌曲/收藏后同步高亮
-      const mbFavEl = document.getElementById('mb-fav');
-      if (mbFavEl && mbFavEl.__immoFavWatch !== true) {
-        mbFavEl.__immoFavWatch = true;
-        try {
-          new MutationObserver(syncImmoFav).observe(mbFavEl, { attributes: true, attributeFilter: ['class'] });
-        } catch (err) {}
+      // 手机端：右边那颗收藏 → 直接转发给首页那颗 #mb-fav（收藏逻辑、曲库落盘都在那边）
+      if (MB_IS_PHONE) {
+        forward('pf-immo-fav', 'mb-fav');
+        syncImmoFav();
+        // #mb-fav 的收藏态是靠 mb-fav-on 这个 class 表达的，盯住它，切换歌曲/收藏后同步高亮
+        const mbFavEl = document.getElementById('mb-fav');
+        if (mbFavEl && mbFavEl.__immoFavWatch !== true) {
+          mbFavEl.__immoFavWatch = true;
+          try {
+            new MutationObserver(syncImmoFav).observe(mbFavEl, { attributes: true, attributeFilter: ['class'] });
+          } catch (err) {}
+        }
       }
 
-      // 模式键：跟普通态那颗共用三态轮转（list→shuffle→one），不再单独做开/关
       const sh = box.querySelector('#pf-immo-shuffle');
       sh.addEventListener('click', function (e) {
         e.stopPropagation();
-        mbCycleModeSafe();
-        syncImmoShuffle();
-        try { syncHomeKeys(); } catch (err) {}
-        try { syncPFKeys(); } catch (err) {}
+        if (MB_IS_PHONE) {
+          // 手机端：跟普通态那颗共用三态轮转（list→shuffle→one），不再单独做开/关
+          mbCycleModeSafe();
+          syncImmoShuffle();
+          try { syncHomeKeys(); } catch (err) {}
+          try { syncPFKeys(); } catch (err) {}
+        } else {
+          // 平板端（HD 原样）：随机是无脑开/关 —— 已经是随机就切回列表循环，不是就一路 cycleMode 到随机。
+          try {
+            const target = (typeof S !== 'undefined' && S.mode === 'shuffle') ? 'list' : 'shuffle';
+            const realToast = window.toast;
+            window.toast = function () {};
+            try {
+              let guard = 0;
+              while (typeof S !== 'undefined' && S.mode !== target && guard++ < 5) cycleMode();
+            } finally {
+              window.toast = realToast;
+            }
+            if (typeof realToast === 'function') {
+              realToast('播放模式：' + (target === 'shuffle' ? '随机播放' : '列表循环'));
+            }
+          } catch (err) {}
+          syncImmoShuffle();
+        }
       });
       ['pointerdown', 'mousedown', 'touchstart', 'touchend', 'mousemove'].forEach(function (ev) {
         sh.addEventListener(ev, function (e) { e.stopPropagation(); }, { passive: true });
@@ -3761,9 +3837,11 @@
     installImmoControls();
     setTimeout(installImmoControls, 800);
     setTimeout(installImmoControls, 2500);
-    // 手机版歌词三合一（默认原文 + 常开逐字 + 「译」开关）
-    installPhoneLyricSimp();
-    [600, 1500, 3000, 6000].forEach(function (ms) { setTimeout(installPhoneLyricSimp, ms); });
+    // 手机端专属：歌词三合一（默认原文 + 常开逐字 + 「译」开关）
+    if (MB_IS_PHONE) {
+      installPhoneLyricSimp();
+      [600, 1500, 3000, 6000].forEach(function (ms) { setTimeout(installPhoneLyricSimp, ms); });
+    }
     // 左下角缩略封面「点即出图」（1.0.19）+ 长按重抓封面（1.0.20）
     installFooterCoverFast();
     setTimeout(installFooterCoverFast, 600);
@@ -3785,32 +3863,33 @@
     [500, 1200, 2400, 4000].forEach(function (ms) { setTimeout(installModeCycleOrder, ms); });
     // 左上角 logo 点开安卓版 GitHub 仓库（1.0.28）
     installLogoGithub();
-    // 手机版 1.0.0：首页底栏补「随机 / 译」，专辑页脚左端变返回
-    installHomeKeys();
-    installPFBackKey();
-    installPFKeys();
-    [400, 1200, 2500, 5000].forEach(function (ms) {
-      setTimeout(function () { installHomeKeys(); installPFBackKey(); installPFKeys(); syncHomeKeys(); }, ms);
-    });
-    setInterval(function () {
-      syncHomeKeys();
-      try { syncLibKeys(); } catch (e) {}
-    }, 1000);
-    // 手机版 1.0.0 第十二轮：顶栏「歌单」+ 列表长按加歌单
-    // 第十三轮：「＋」并进工具菜单（工具键换加号外观，菜单第一项 = 添加音乐文件夹）
-    installLibKeys();
-    installAddFolderItem();
-    installRowLongPress();
-    installImportSubmenuFix();
-    [400, 1200, 2500, 5000].forEach(function (ms) {
-      setTimeout(function () {
-        installLibKeys();
-        installAddFolderItem();
-        installRowLongPress();
-        installImportSubmenuFix();
-        syncLibKeys();
-      }, ms);
-    });
+    // 手机端专属交互：首页底栏补「随机 / 译」、专辑页脚左端变返回、顶栏「歌单」+ 列表长按面板
+    // 平板端保持 HD 原始交互，这一整段不执行。
+    if (MB_IS_PHONE) {
+      installHomeKeys();
+      installPFBackKey();
+      installPFKeys();
+      [400, 1200, 2500, 5000].forEach(function (ms) {
+        setTimeout(function () { installHomeKeys(); installPFBackKey(); installPFKeys(); syncHomeKeys(); }, ms);
+      });
+      setInterval(function () {
+        syncHomeKeys();
+        try { syncLibKeys(); } catch (e) {}
+      }, 1000);
+      installLibKeys();
+      installAddFolderItem();
+      installRowLongPress();
+      installImportSubmenuFix();
+      [400, 1200, 2500, 5000].forEach(function (ms) {
+        setTimeout(function () {
+          installLibKeys();
+          installAddFolderItem();
+          installRowLongPress();
+          installImportSubmenuFix();
+          syncLibKeys();
+        }, ms);
+      });
+    }
     [500, 1500, 3000].forEach(function (ms) { setTimeout(installLogoGithub, ms); });
     // 浮层弹窗可拖动、关闭即复位（1.0.33）
     installPanelDrag();
@@ -4898,7 +4977,12 @@
 
 
 /* ==========================================================================
- * 手机版补丁（2026-12-11）：软键盘遮挡弹窗
+ * 以下三段为手机端专属补丁，只在界面模式 = 手机端时启用；
+ * 平板端保持 HD 原样（不注入软键盘变量、不关自动沉浸、不改点外关闭行为）。
+ * ========================================================================== */
+if (window.mbUi && window.mbUi.isPhone && window.mbUi.isPhone()) {
+
+/* 手机版补丁（2026-12-11）：软键盘遮挡弹窗
  * WebView 是 overlay 键盘模式 —— manifest 的 windowSoftInputMode="adjustResize" 实测无效，
  * 键盘弹起后 innerHeight 仍是 821，只有 visualViewport.height 缩到 502。
  * 于是弹窗按 821 居中、底部按钮整块压进键盘下面。
@@ -5017,3 +5101,5 @@ try { window.__mbNoAutoImmersive = true; } catch (e) {}
   if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', watch);
   else watch();
 })();
+
+} // end if (MB_IS_PHONE)

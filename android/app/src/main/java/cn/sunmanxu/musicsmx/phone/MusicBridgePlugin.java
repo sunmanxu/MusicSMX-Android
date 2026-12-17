@@ -1283,6 +1283,19 @@ public class MusicBridgePlugin extends Plugin {
         call.resolve(set(jo(), "ok", true, "on", on));
     }
 
+    // ==================== 统一版界面模式：宽屏强制手机端时收窄 WebView ====================
+    @PluginMethod
+    public void setUiFrame(PluginCall call) {
+        String mode = call.getString("mode", "auto");
+        try {
+            android.app.Activity a = getActivity();
+            if (a instanceof MainActivity) ((MainActivity) a).applyUiFrame(mode);
+        } catch (Throwable t) {
+            Log.w(TAG, "setUiFrame failed", t);
+        }
+        call.resolve(set(jo(), "ok", true, "mode", mode));
+    }
+
     @PluginMethod
     public void setChromeColors(PluginCall call) {
         final String top = call.getString("top", "#12141a");

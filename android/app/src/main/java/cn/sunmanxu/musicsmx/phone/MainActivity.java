@@ -19,6 +19,53 @@ public class MainActivity extends BridgeActivity {
     /** 顶部悬浮歌词条额外占行的像素（0 = 没开） */
     private int extraTopPx = 0;
     private int lastL = 0, lastT = 0, lastR = 0, lastB = 0;
+    /** 统一版界面模式（auto/phone/tablet）：宽屏上强制手机端时把 WebView 收成手机宽度居中 */
+    private String uiFrameMode = "auto";
+
+    /**
+     * 应用界面模式对应的原生窗口框：
+     * - 偏好「手机端」且屏幕宽度 > 601dp：WebView 收成 430dp 宽并居中，
+     *   这样网页自身的媒体查询、手机桥接脚本都按真正的手机视口运行；
+     * - 其余情况（自动 / 平板端）：WebView 保持铺满整屏。
+     */
+    public void applyUiFrame(final String mode) {
+        uiFrameMode = mode == null ? "auto" : mode;
+        runOnUiThread(new Runnable() {
+            @Override public void run() {
+                try {
+                    if (bridge == null || bridge.getWebView() == null) return;
+                    android.view.View wv = bridge.getWebView();
+                    android.util.DisplayMetrics dm = getResources().getDisplayMetrics();
+                    boolean narrow = "phone".equals(uiFrameMode) && dm.widthPixels > Math.round(601 * dm.density);
+                    int targetPx = Math.round(430 * dm.density);
+                    // 当前方向的屏幕宽度（横竖屏切换后 DisplayMetrics 会跟着更新）
+                    int screenW = dm.widthPixels;
+                    android.view.ViewGroup.LayoutParams lp = wv.getLayoutParams();
+                    if (lp instanceof android.view.ViewGroup.MarginLayoutParams) {
+                        android.view.ViewGroup.MarginLayoutParams mlp = (android.view.ViewGroup.MarginLayoutParams) lp;
+                        if (narrow) {
+                            mlp.width = targetPx;
+                            int margin = Math.max(0, (screenW - targetPx) / 2);
+                            mlp.leftMargin = margin;
+                            mlp.rightMargin = margin;
+                        } else {
+                            mlp.width = android.view.ViewGroup.LayoutParams.MATCH_PARENT;
+                            mlp.leftMargin = 0;
+                            mlp.rightMargin = 0;
+                        }
+                        wv.setLayoutParams(mlp);
+                    }
+                    if (wv.getParent() instanceof android.view.View) {
+                        ((android.view.View) wv.getParent()).setBackgroundColor(0xFF07080A);
+                    }
+                    wv.requestLayout();
+                    android.util.Log.i("MusicBridge", "applyUiFrame mode=" + uiFrameMode + " narrow=" + narrow + " screenW=" + screenW + " target=" + targetPx);
+                } catch (Throwable t) {
+                    android.util.Log.w("MusicBridge", "applyUiFrame failed", t);
+                }
+            }
+        });
+    }
 
     @Override
     public void onResume() {
@@ -50,6 +97,16 @@ public class MainActivity extends BridgeActivity {
         } catch (Exception ignore) {}
 
         requestNotificationPermission();
+        // 先用磁盘上保存的界面模式把窗口框摆好，避免启动后再从平板宽度跳成手机宽度
+        try {
+            java.io.File cf = new java.io.File(StorageHelper.dataDir(this), "config.json");
+            if (cf.exists()) {
+                org.json.JSONObject cfg = new org.json.JSONObject(StorageHelper.readText(cf));
+                org.json.JSONObject st = cfg.optJSONObject("settings");
+                String m = st != null ? st.optString("uiMode", "auto") : "auto";
+                applyUiFrame(m);
+            }
+        } catch (Throwable ignore) {}
         // 侧滑返回（Android 13+ 的 OnBackInvokedCallback）：不注册的话侧滑会被系统直接当成"退出 Activity"
         setupBackCallback();
         // 真·edge-to-edge：WebView 铺到状态栏/导航栏底下，系统栏背景透明。
@@ -201,6 +258,8 @@ public class MainActivity extends BridgeActivity {
                     androidx.core.view.ViewCompat.requestApplyInsets(getWindow().getDecorView());
                 } catch (Exception ignore) {}
                 pushInsetsToWeb(lastT, lastR, lastB, lastL, extraTopPx);
+                // 旋转/分屏后重新套用当前界面模式对应的窗口宽度
+                applyUiFrame(uiFrameMode);
                 // 顶部歌词条在横竖屏切换后位置会变，重新量一次（量完会把让位高度推回来）
                 try { TopLyric.remeasure(); } catch (Throwable ignore) {}
             }

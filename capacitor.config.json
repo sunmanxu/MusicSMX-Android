@@ -1,6 +1,6 @@
 {
   "appId": "cn.sunmanxu.musicsmx.phone",
-  "appName": "MusicSMX 手机版",
+  "appName": "MusicSMX",
   "webDir": "www",
   "server": {
     "androidScheme": "http",
