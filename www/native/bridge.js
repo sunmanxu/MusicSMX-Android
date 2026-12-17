@@ -12,8 +12,9 @@
 
   // ---------------- 界面模式（统一版）：auto / phone / tablet ----------------
   // 与 index.html 首屏脚本同一套判定：显式选了手机端/平板端就照办；
-  // 「自动」按视口宽度 <= 600px 判定为手机端。真正的模式同时写进原生配置
-  // settings.uiMode 和 localStorage（smx_ui_mode），前者持久化，后者给首屏同步读取。
+  // 「自动」按视口短边 <= 600px 判定为手机端（与 Android sw600dp 口径一致：
+  // 手机/平板横屏时短边不变，不会把手机横屏误判成平板；折叠屏展开后短边 > 600 切平板）。
+  // 真正的模式同时写进原生配置 settings.uiMode 和 localStorage（smx_ui_mode）。
   function mbUiPref() {
     try {
       const v = localStorage.getItem('smx_ui_mode');
@@ -21,12 +22,12 @@
     } catch (e) {}
     return 'auto';
   }
+  const MB_PHONE_MAX = 600;
   function mbCalcUiMode(pref) {
     if (pref === 'phone' || pref === 'tablet') return pref;
-    // 「自动」按真实屏幕宽度判断：宽屏上切回自动时 WebView 可能还停在手机宽度，
-    // 用 screen.width 兜底，避免把平板误判成手机端。
-    const w = Math.max(window.innerWidth || 0, (window.screen && window.screen.width) || 0);
-    return w <= 600 ? 'phone' : 'tablet';
+    // 「自动」按视口短边判断：手机横屏仍是手机端，平板/折叠屏内屏短边 > 600 走平板端。
+    const w = Math.min(window.innerWidth || 9999, window.innerHeight || 9999);
+    return w <= MB_PHONE_MAX ? 'phone' : 'tablet';
   }
   let MB_UI_PREF = mbUiPref();
   let MB_UI_MODE = mbCalcUiMode(MB_UI_PREF);   // 'phone' | 'tablet'
@@ -37,6 +38,105 @@
     document.documentElement.classList.toggle('mb-phone', MB_IS_PHONE);
     document.documentElement.classList.toggle('mb-tablet', !MB_IS_PHONE);
   }
+  function mbUpdateVerChip() {
+    try {
+      const ver = String((window.mb && window.mb.version) || '').replace(/-android$/, '') || '1.1.0';
+      const label = MB_IS_PHONE ? '手机端' : '平板端';
+      const chip = document.getElementById('mb-ver-chip');
+      if (chip) chip.textContent = label + ' ' + ver;
+      const box = document.getElementById('mb-corner-ver');
+      if (box) {
+        box.textContent = label + ' v' + ver;
+        box.title = 'MusicSMX ' + label + ' ' + ver;
+      }
+    } catch (e) {}
+  }
+  // 折叠屏展开/折叠、旋转等场景：自动模式下宽度跨过阈值时原地切换界面，
+  // 不刷新页面（避免正在播放的歌被打断）。手机专属 DOM 在这里装入/清理。
+  function mbInstallPhoneUi() {
+    try { installPhoneLyricSimp(); } catch (e) {}
+    try { installHomeKeys(); } catch (e) {}
+    try { installPFBackKey(); } catch (e) {}
+    try { installPFKeys(); } catch (e) {}
+    try { installLibKeys(); } catch (e) {}
+    try { installAddFolderItem(); } catch (e) {}
+    try { installRowLongPress(); } catch (e) {}
+    try { installImportSubmenuFix(); } catch (e) {}
+    try { syncHomeKeys(); } catch (e) {}
+    try { syncLibKeys(); } catch (e) {}
+    // 沉浸态底排：手机端多一颗收藏，重建一下让按钮出现在正确的一侧
+    try {
+      const b = document.getElementById('pf-immo-ctl');
+      if (b) b.remove();
+      installImmoControls();
+    } catch (e) {}
+    [120, 600, 1800].forEach(function (ms) {
+      setTimeout(function () {
+        if (!MB_IS_PHONE) return;
+        try { installPhoneLyricSimp(); } catch (e) {}
+        try { installHomeKeys(); installPFBackKey(); installPFKeys(); } catch (e) {}
+        try { installLibKeys(); installAddFolderItem(); installRowLongPress(); installImportSubmenuFix(); } catch (e) {}
+        try { syncHomeKeys(); syncLibKeys(); } catch (e) {}
+      }, ms);
+    });
+  }
+  function mbCleanupPhoneUi() {
+    try { mbClosePlSheet(); } catch (e) {}
+    try { mbCloseRowSheet(); } catch (e) {}
+    ['mb-trans-btn', 'mb-home-shuffle', 'mb-home-trans', 'mb-pf-back', 'mb-pf-shuffle', 'mb-pf-fav', 'mb-pl-btn', 'pf-immo-fav']
+      .forEach(function (id) { const el = document.getElementById(id); if (el) el.remove(); });
+    // 手机端会把 #pf-fav 藏起来（改用「译」），回到平板要恢复
+    try {
+      const fav = document.getElementById('pf-fav');
+      if (fav) { fav.style.display = ''; fav.removeAttribute('aria-hidden'); }
+    } catch (e) {}
+    // 工具键外观/标题恢复原样，移除手机端塞进菜单的第一项
+    try {
+      const batch = document.getElementById('btn-batch');
+      if (batch && batch.dataset.mbPlus === '1') {
+        if (batch.dataset.mbOrigHtml) batch.innerHTML = batch.dataset.mbOrigHtml;
+        if (batch.dataset.mbOrigTitle !== undefined) batch.title = batch.dataset.mbOrigTitle;
+        delete batch.dataset.mbPlus;
+        delete batch.dataset.mbOrigHtml;
+        delete batch.dataset.mbOrigTitle;
+      }
+      document.querySelectorAll('.batch-item[data-action="mb-add-folder"]').forEach(function (el) { el.remove(); });
+    } catch (e) {}
+    // 导入歌单二级面板从 body 挂回排序菜单
+    try {
+      const sub = document.getElementById('import-history-submenu');
+      if (sub && sub.dataset.mbFixed === '1') {
+        sub.classList.remove('mb-submenu-placed');
+        const host = document.getElementById('sort-import-qqmusic');
+        if (host) host.appendChild(sub);
+      }
+    } catch (e) {}
+    // 沉浸态底排重建回平板版本（无收藏键）
+    try {
+      const b = document.getElementById('pf-immo-ctl');
+      if (b) b.remove();
+      installImmoControls();
+    } catch (e) {}
+  }
+  function mbApplyAutoModeIfNeeded() {
+    if (MB_UI_PREF !== 'auto') return false;
+    const next = mbCalcUiMode('auto');
+    if (next === MB_UI_MODE) return false;
+    MB_UI_MODE = next;
+    MB_IS_PHONE = next === 'phone';
+    mbSyncUiChrome();
+    mbUpdateVerChip();
+    if (MB_IS_PHONE) mbInstallPhoneUi(); else mbCleanupPhoneUi();
+    if (MB_IS_PHONE) mbKickVolumeLock();
+    return true;
+  }
+  let mbResizeTimer = 0;
+  function mbScheduleModeSync() {
+    clearTimeout(mbResizeTimer);
+    mbResizeTimer = setTimeout(mbApplyAutoModeIfNeeded, 80);
+  }
+  window.addEventListener('resize', mbScheduleModeSync);
+  window.addEventListener('orientationchange', function () { setTimeout(mbScheduleModeSync, 160); });
   // 让 app.js 的「界面模式」设置在保存后能立刻刷新这里的状态（随后整页 reload）
   window.mbUi = {
     getPref: function () { return MB_UI_PREF; },
@@ -49,6 +149,7 @@
       MB_UI_MODE = mbCalcUiMode(pref);
       MB_IS_PHONE = MB_UI_MODE === 'phone';
       mbSyncUiChrome();
+      mbUpdateVerChip();
       try { mbPushUiFrame(); } catch (e) {}
       return MB_UI_MODE;
     }
@@ -78,21 +179,27 @@
       if (typeof gaplessAudio !== 'undefined' && gaplessAudio && gaplessAudio.volume !== 1) gaplessAudio.volume = 1;
     } catch (e) {}
   }
-  if (MB_IS_PHONE) {
-    try {
-      if (typeof targetVolume === 'function') targetVolume = function () { return 1; };
-    } catch (e) {}
+  // 音量锁按当前模式实时判断：折叠屏从平板模式折回手机模式时也能立刻生效
+  try {
+    if (typeof targetVolume === 'function') {
+      const mbOrigTargetVolume = targetVolume;
+      targetVolume = function () { return MB_IS_PHONE ? 1 : mbOrigTargetVolume.apply(this, arguments); };
+    }
+  } catch (e) {}
+  // 播放事件兜底：任何把音量拉下来的路径（切歌、无缝播放、外部调用）都拉回 1
+  document.addEventListener('playing', function (e) {
+    if (!MB_IS_PHONE) return;
+    const a = e.target;
+    if (!a || a.tagName !== 'AUDIO') return;
+    if (typeof tempAudio !== 'undefined' && a === tempAudio) return; // 试听单独算
+    if (a.volume !== 1) a.volume = 1;
+  }, true);
+  function mbKickVolumeLock() {
+    if (!MB_IS_PHONE) return;
     mbLockVolume();
-    // 配置是异步读进来的（老配置里可能存着 0.05），多补几刀
-    [0, 150, 600, 1500, 3500].forEach(function (t) { setTimeout(mbLockVolume, t); });
-    // 播放事件兜底：任何把音量拉下来的路径（切歌、无缝播放、外部调用）都拉回 1
-    document.addEventListener('playing', function (e) {
-      const a = e.target;
-      if (!a || a.tagName !== 'AUDIO') return;
-      if (typeof tempAudio !== 'undefined' && a === tempAudio) return; // 试听单独算
-      if (a.volume !== 1) a.volume = 1;
-    }, true);
+    [0, 150, 600, 1500, 3500].forEach(function (t) { setTimeout(function () { if (MB_IS_PHONE) mbLockVolume(); }, t); });
   }
+  mbKickVolumeLock();
 
   // ---------------- 原生调用 ----------------
 
@@ -789,7 +896,7 @@
   const AUDIO_RE = /\.(mp3|flac|wav|ogg|oga|opus|m4a|aac|mp4|webm|aif|aiff)$/i;
 
   const mb = {
-    version: '1.0.5-android',
+    version: '1.1.0-android',
 
     // ---- 曲库 ----
     pickFolders: function () {
@@ -3311,6 +3418,8 @@
     // 工具键外壳换成加号：功能一点没变，还是开 #batch-menu，只是长相加号化
     const batch = document.getElementById('btn-batch');
     if (batch && batch.dataset.mbPlus !== '1') {
+      if (!batch.dataset.mbOrigHtml) batch.dataset.mbOrigHtml = batch.innerHTML;
+      if (batch.dataset.mbOrigTitle === undefined) batch.dataset.mbOrigTitle = batch.title || '';
       batch.dataset.mbPlus = '1';
       batch.innerHTML = MB_PLUS_ICON;
       batch.title = '工具（含添加音乐文件夹）';
@@ -3378,15 +3487,18 @@
     if (item.dataset.mbGuard === '1') return;
     item.dataset.mbGuard = '1';
     document.addEventListener('mouseenter', function (e) {
+      if (!MB_IS_PHONE) return;
       const t = e.target;
       if (t && (t.id === 'sort-import-qqmusic' || t.id === 'import-history-submenu')) e.stopPropagation();
     }, true);
     document.addEventListener('mouseleave', function (e) {
+      if (!MB_IS_PHONE) return;
       const t = e.target;
       if (t && (t.id === 'sort-import-qqmusic' || t.id === 'import-history-submenu')) e.stopPropagation();
     }, true);
     let keepUntil = 0;
     item.addEventListener('click', function (e) {
+      if (!MB_IS_PHONE) return;
       e.preventDefault();
       e.stopPropagation();
       const sm = document.getElementById('sort-menu');
@@ -3401,6 +3513,7 @@
     }, true);
     // 保活窗口：挡住 app.js 那条 200ms 的 mouseleave 延时收起
     setInterval(function () {
+      if (!MB_IS_PHONE) return;
       if (Date.now() < keepUntil && sub.hasAttribute('hidden')) sub.hidden = false;
     }, 120);
   }
@@ -3427,6 +3540,7 @@
     }
 
     function fire(rowEl, x, y) {
+      if (!MB_IS_PHONE) return false;
       if (!rowEl) return false;
       const idx = parseInt(rowEl.dataset.idx, 10);
       let t = null;
@@ -3461,6 +3575,7 @@
     }
 
     list.addEventListener('pointerdown', function (e) {
+      if (!MB_IS_PHONE) return;
       if (e.pointerType === 'mouse' && e.button !== 0) return;
       const r = e.target.closest ? e.target.closest('.track-row') : null;
       if (!r || r.classList.contains('online-row') || r.classList.contains('placeholder')) return;
@@ -3491,6 +3606,7 @@
     // 也不能让 WebView 自己弹「复制/选择」，所以一律掐掉；定时器没来得及开菜单时由它补开。
     // 例外：mbSetCtxTrack() 自己合成的那一发要放过去，app.js 得靠它记下 ctxTrackIdx。
     list.addEventListener('contextmenu', function (e) {
+      if (!MB_IS_PHONE) return;
       if (mbSynthCtx) return;
       const r = e.target.closest ? e.target.closest('.track-row') : null;
       if (!r) return;
@@ -4977,10 +5093,14 @@
 
 
 /* ==========================================================================
- * 以下三段为手机端专属补丁，只在界面模式 = 手机端时启用；
+ * 以下三段为手机端专属补丁：常驻安装，内部按当前界面模式实时判断；
  * 平板端保持 HD 原样（不注入软键盘变量、不关自动沉浸、不改点外关闭行为）。
+ * 折叠屏展开/折叠切换模式时也能即时生效，不需要重载页面。
  * ========================================================================== */
-if (window.mbUi && window.mbUi.isPhone && window.mbUi.isPhone()) {
+(function () {
+function mbBottomIsPhone() {
+  try { return !!(window.mbUi && window.mbUi.isPhone && window.mbUi.isPhone()); } catch (e) { return false; }
+}
 
 /* 手机版补丁（2026-12-11）：软键盘遮挡弹窗
  * WebView 是 overlay 键盘模式 —— manifest 的 windowSoftInputMode="adjustResize" 实测无效，
@@ -4995,6 +5115,11 @@ if (window.mbUi && window.mbUi.isPhone && window.mbUi.isPhone()) {
   let raf = 0;
   const apply = () => {
     raf = 0;
+    if (!mbBottomIsPhone()) {
+      document.documentElement.style.setProperty('--kb-h', '0px');
+      document.documentElement.classList.remove('kb-open');
+      return;
+    }
     const kb = Math.max(0, Math.round(innerHeight - vv.height - vv.offsetTop));
     const val = kb > 40 ? kb + 'px' : '0px';
     document.documentElement.style.setProperty('--kb-h', val);
@@ -5009,7 +5134,12 @@ if (window.mbUi && window.mbUi.isPhone && window.mbUi.isPhone()) {
 /* 手机版开关：取消播放页「静置 5 秒自动淡出 + 自动进沉浸」。
    app.js 的 pfSleep() 会先看这个标记，为真就直接返回 —— 界面一进去长什么样就一直
    什么样，要沉浸只能自己点右上角那颗 ⛶。 */
-try { window.__mbNoAutoImmersive = true; } catch (e) {}
+try {
+  Object.defineProperty(window, '__mbNoAutoImmersive', {
+    get: function () { return !!mbBottomIsPhone(); },
+    configurable: true
+  });
+} catch (e) { if (mbBottomIsPhone()) window.__mbNoAutoImmersive = true; }
 
 /* ===== 手机版浮层管家 =====================================================
    两件事，母本都没有：
@@ -5067,6 +5197,7 @@ try { window.__mbNoAutoImmersive = true; } catch (e) {}
   /* 1) 点空白处收回。按钮/输入框不碰 —— 那些的点击要交给各自的开关逻辑，
         否则点「设置」会先被关掉再被打开，永远关不上。 */
   document.addEventListener('click', function (e) {
+    if (!mbBottomIsPhone()) return;
     var t = e.target;
     if (!t || !t.closest) return;
     if (t.closest(POPOVER_SEL) || t.closest('.modal-box')) return;
@@ -5084,6 +5215,7 @@ try { window.__mbNoAutoImmersive = true; } catch (e) {}
 
   /* 2) 互斥：谁刚打开，就把别人收掉 */
   var mo = new MutationObserver(function (muts) {
+    if (!mbBottomIsPhone()) return;
     for (var i = 0; i < muts.length; i++) {
       var el = muts[i].target;
       if (!el || !el.matches) continue;
@@ -5102,4 +5234,4 @@ try { window.__mbNoAutoImmersive = true; } catch (e) {}
   else watch();
 })();
 
-} // end if (MB_IS_PHONE)
+})();

@@ -36,7 +36,10 @@ public class MainActivity extends BridgeActivity {
                     if (bridge == null || bridge.getWebView() == null) return;
                     android.view.View wv = bridge.getWebView();
                     android.util.DisplayMetrics dm = getResources().getDisplayMetrics();
-                    boolean narrow = "phone".equals(uiFrameMode) && dm.widthPixels > Math.round(601 * dm.density);
+                    // 用屏幕短边判断是不是平板/折叠屏内屏：手机横屏（如 800x360dp）短边仍是手机尺寸，
+                    // 强制手机端时不应该被收窄成 430dp 居中；平板/折叠屏内屏（短边 > 601dp）才收窄。
+                    float shortDp = Math.min(dm.widthPixels, dm.heightPixels) / dm.density;
+                    boolean narrow = "phone".equals(uiFrameMode) && shortDp > 601f;
                     int targetPx = Math.round(430 * dm.density);
                     // 当前方向的屏幕宽度（横竖屏切换后 DisplayMetrics 会跟着更新）
                     int screenW = dm.widthPixels;

@@ -14,7 +14,8 @@
 (function () {
   try {
     var pref = localStorage.getItem('smx_ui_mode') || 'auto';
-    var w = Math.max(window.innerWidth || 0, (window.screen && window.screen.width) || 0);
+    // 短边判定：手机横屏不会误判成平板，折叠屏展开短边跨过 600 才切平板
+    var w = Math.min(window.innerWidth || 9999, window.innerHeight || 9999);
     var phone = pref === 'phone' || (pref !== 'tablet' && w <= 600);
     var l = document.getElementById('mb-phone-css');
     if (l && phone) l.media = 'all';

@@ -1212,3 +1212,119 @@
   #confirm-modal .confirm-box { padding: 18px 16px 14px; }
   #confirm-modal .confirm-title { font-size: 15px; }
   #confirm-modal .confirm-text { font-size: 12.5px; line-height: 1.7; }
+
+/* ==========================================================================
+ * 底栏流式排布（统一版·多分辨率适配）
+ * 原版按 369px 画布写死 left 像素（15/63.5/109/158.5/220/269.5/315），
+ * 320/344 屏会把收藏键顶出屏幕，430 屏又整体偏左。改为 flex 两端对齐，
+ * 播放键左右数量/宽度完全对称，天然居中；320~430 全宽度段都不会溢出。
+ * ========================================================================== */
+#player .btns {
+  top: auto !important;
+  left: 54px !important;
+  right: 14px !important;
+  bottom: 20px !important;
+  height: 52px !important;
+  display: flex !important;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0 !important;
+}
+#player .btns > button {
+  position: static !important;
+  flex: 0 0 auto;
+  margin: 0 !important;
+}
+#player #mb-home-shuffle { order: 1; width: 36px !important; height: 36px !important; }
+#player #btn-prev { order: 2; width: 40px !important; height: 40px !important; }
+#player #btn-play { order: 3; width: 52px !important; height: 52px !important; }
+#player #btn-next { order: 4; width: 40px !important; height: 40px !important; }
+#player #mb-home-trans { order: 5; width: 36px !important; height: 36px !important; }
+#player #mb-fav { order: 6; width: 40px !important; height: 40px !important; }
+
+#player-full .pf-center {
+  position: absolute !important;
+  inset: auto 14px 20px 14px !important;
+  height: 52px;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0 !important;
+  pointer-events: none;
+}
+#player-full .pf-center > button {
+  pointer-events: auto;
+  position: static !important;
+  flex: 0 0 auto;
+  margin: 0 !important;
+}
+#player-full #mb-pf-back { order: 1; width: 40px !important; height: 40px !important; }
+#player-full #mb-pf-shuffle { order: 2; width: 36px !important; height: 36px !important; }
+#player-full #pf-prev { order: 3; width: 40px !important; height: 40px !important; }
+#player-full #pf-play { order: 4; width: 52px !important; height: 52px !important; }
+#player-full #pf-next { order: 5; width: 40px !important; height: 40px !important; }
+#player-full #mb-trans-btn { order: 6; width: 36px !important; height: 36px !important; }
+#player-full #mb-pf-fav { order: 7; width: 40px !important; height: 40px !important; }
+
+/* 超窄屏（320~345，含折叠屏外屏小尺寸）：两边各收 2~4px，保证 7 颗都露全 */
+@media (max-width: 345px) {
+  #player .btns { left: 52px !important; right: 10px !important; }
+  #player #mb-home-shuffle,
+  #player #mb-home-trans { width: 32px !important; height: 32px !important; }
+  #player #btn-prev,
+  #player #btn-next,
+  #player #mb-fav { width: 36px !important; height: 36px !important; }
+  #player #btn-play { width: 48px !important; height: 48px !important; }
+  #player-full .pf-center { left: 10px !important; right: 10px !important; }
+  #player-full #mb-pf-shuffle,
+  #player-full #mb-trans-btn { width: 32px !important; height: 32px !important; }
+  #player-full #mb-pf-back,
+  #player-full #pf-prev,
+  #player-full #pf-next,
+  #player-full #mb-pf-fav { width: 36px !important; height: 36px !important; }
+  #player-full #pf-play { width: 48px !important; height: 48px !important; }
+}
+
+/* ==========================================================================
+ * 手机模式宽屏 / 横屏兜底（统一版·多分辨率适配）
+ * phone.css 只在手机模式加载，但原来依赖 style.css 的 max-width:760 断点来
+ * 隐藏侧栏、把 #main 改单列、隐藏专辑列/时间/顶栏收高。手机横屏（如 800×360）
+ * 宽于 760 时这些桌面规则会回来：侧栏占掉 180px、主区仍双列、底栏错位。
+ * 这里在手机模式下无条件兜住，横竖屏都按同一套手机布局走。
+ * ========================================================================== */
+html.mb-phone #sidebar { display: none !important; }
+html.mb-phone #main { grid-template-columns: minmax(0, 1fr) !important; }
+html.mb-phone #topbar { height: 42px; }
+html.mb-phone #add-folder span { display: none !important; }
+html.mb-phone #sort-label { display: none !important; }
+html.mb-phone #topbar .sort-wrap { flex: 0 0 auto; }
+@media (min-width: 601px) {
+  html.mb-phone #topbar .search-wrap {
+    flex: 1 1 180px !important;
+    max-width: 420px !important;
+  }
+}
+html.mb-phone .track-row .t-album,
+html.mb-phone #track-head .col-album { display: none !important; }
+html.mb-phone .seekbar .time,
+html.mb-phone #player .time { display: none !important; }
+html.mb-phone #player .vol { display: none !important; }
+html.mb-phone #player .now .now-text { display: none !important; }
+/* android.css 在 @media (min-width:700px) 里给平板底栏挂了 display:grid !important
+   （.controls 拆成 进度条 + 按钮 两格），手机横屏 800 宽会命中。手机模式必须压回
+   整块定位层，让 .seek / .btns 继续按手机那套绝对定位铺满底栏。 */
+html.mb-phone #player .controls {
+  display: block !important;
+  position: absolute !important;
+  inset: 0 !important;
+  width: auto !important;
+  height: auto !important;
+  padding: 0 !important;
+  gap: 0 !important;
+  grid-template-columns: none !important;
+}
+html.mb-phone #player .controls .seekbar,
+html.mb-phone #player .controls .btns {
+  grid-column: auto !important;
+  grid-row: auto !important;
+}

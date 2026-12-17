@@ -1967,3 +1967,56 @@ textarea {
   font-weight: 600;
 }
 .ui-mode-btn.active:active { filter: brightness(0.94); }
+
+/* ==========================================================================
+ * 统一版·折叠屏内屏 / 小尺寸平板：601~760px 保持平板端时别把侧栏藏掉
+ * style.css 的 @media (max-width:760) 会给 #sidebar 设 display:none，
+ * 但平板模式又没有手机端顶栏那颗「歌单」键，落在这一段的折叠屏内屏会
+ * 找不到歌单 / 收藏 / 添加文件夹入口。这里用 168px 窄侧栏补回。
+ * ========================================================================== */
+@media (min-width: 561px) and (max-width: 760px) {
+  html.mb-tablet #main { grid-template-columns: 168px minmax(0, 1fr); }
+  html.mb-tablet #sidebar { display: flex; }
+  html.mb-tablet #sidebar .side-title { padding-left: 4px; }
+  html.mb-tablet #sidebar .folder-item,
+  html.mb-tablet #sidebar .nav-item { padding-left: 6px; padding-right: 4px; }
+}
+
+/* ==========================================================================
+ * 统一版·窄手机上强制「平板端」的兜底（<=560px）
+ * 用户在设置里手动选「平板端」时，手机宽度下 phone.css 不加载，顶栏搜索框
+ * 仍是桌面固定宽、main 的 1fr 被 min-content 撑到 ~392，导致右侧设置/菜单键
+ * 被裁出屏幕。这里只做收缩兜底，不改变平板模式的单列/隐藏侧栏结构。
+ * ========================================================================== */
+@media (max-width: 560px) {
+  html.mb-tablet #topbar { gap: 4px !important; padding: 0 6px !important; min-width: 0 !important; }
+  html.mb-tablet #topbar .search-wrap {
+    flex: 1 1 0 !important;
+    min-width: 0 !important;
+    width: auto !important;
+    max-width: none !important;
+    padding: 0 8px !important;
+  }
+  html.mb-tablet #topbar input { min-width: 0 !important; width: 100%; }
+  /* 平板模式即使落在手机宽度也保留 118px 窄侧栏，否则用户没有入口进歌单/收藏 */
+  html.mb-tablet #sidebar {
+    display: flex !important;
+    width: 118px !important;
+    min-width: 118px !important;
+    max-width: 118px !important;
+  }
+  html.mb-tablet #sidebar .folder-name,
+  html.mb-tablet #sidebar .side-title,
+  html.mb-tablet #sidebar .nav-item,
+  html.mb-tablet #sidebar .folder-item {
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }
+  html.mb-tablet #main {
+    grid-template-columns: 118px minmax(0, 1fr) !important;
+    min-width: 0 !important;
+  }
+  html.mb-tablet #content { min-width: 0 !important; }
+  html.mb-tablet .track-row { min-width: 0 !important; }
+}
