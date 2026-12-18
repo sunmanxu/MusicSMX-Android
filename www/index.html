@@ -152,6 +152,9 @@
           <path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 1 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 0 1-4 0v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 1 1-2.83-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 0 1 0-4h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 1 1 2.83-2.83l.06.06a1.65 1.65 0 0 0 1.82.33H9a1.65 1.65 0 0 0 1-1.51V3a2 2 0 0 1 4 0v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 1 1 2.83 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82V9a1.65 1.65 0 0 0 1.51 1H21a2 2 0 0 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1z" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/>
         </svg>
       </button>
+      <!-- 平板端顶栏版本胶囊（1.1.x）：从设置面板挪到设置齿轮最右侧、贴屏幕右边；
+           默认浅绿显示 vX.Y.Z，有更新时变橙显示「有更新版本」，手机端隐藏。 -->
+      <button id="mb-tab-ver" class="mb-tab-ver" type="button" title="当前版本">v…</button>
     </div>
   </header>
 
@@ -1566,9 +1569,9 @@
     </div>
     <!-- 歌词字号：A+ 放大 / A− 缩小，点数值恢复默认 -->
     <div class="pf-spacing-item">
-      <div class="lyric-offset vertical" title="歌词字体大小：A+ 放大，A− 缩小，点数值恢复默认 1.0×">
+      <div class="lyric-offset vertical" title="歌词字体大小：+ 放大，− 缩小，点数值恢复默认 x1.0">
         <button class="lo-btn" data-fs="1" title="歌词放大">A+</button>
-        <span class="lo-val" data-fs-val title="点击恢复默认 1.0×">1.0×</span>
+        <span class="lo-val" data-fs-val title="点击恢复默认 x1.0">x1.0</span>
         <button class="lo-btn" data-fs="-1" title="歌词缩小">A−</button>
       </div>
     </div>

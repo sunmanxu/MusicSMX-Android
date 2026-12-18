@@ -32,15 +32,84 @@
   let MB_UI_PREF = mbUiPref();
   let MB_UI_MODE = mbCalcUiMode(MB_UI_PREF);   // 'phone' | 'tablet'
   let MB_IS_PHONE = MB_UI_MODE === 'phone';
+
+  // ---------------- 平板端 / 手机端歌词偏好隔离 ----------------
+  // 平板端默认：原文+同列译文叠放 + 逐字常开；下方「译」按钮可切回仅原文。
+  // 统一版手机端会把「译」开关写进 pf.lyricModes / config；这些运行期状态不能污染平板端。
+  // 平板端自己的选择单独记在 localStorage，读写 config 时始终以这份为准。
+  // v3：按平板新参考布局，默认同时显示原文+同列译文（点「译」可切回仅原文）；逐字常开。
+  const MB_TAB_LYRIC_KEY = 'smx_tablet_lyric_prefs_v3';
+  const MB_TAB_LYRIC_DEFAULT = { modes: ['orig', 'trans'], word: true };
+  let MB_TAB_LYRIC = (function () {
+    try {
+      const raw = localStorage.getItem(MB_TAB_LYRIC_KEY);
+      if (!raw) return { modes: ['orig', 'trans'], word: true };
+      const o = JSON.parse(raw) || {};
+      const ms = Array.isArray(o.modes)
+        ? o.modes.filter(function (m) { return m === 'orig' || m === 'trans'; })
+        : [];
+      return { modes: ms.length ? ms : ['orig', 'trans'], word: o.word === true };
+    } catch (e) { return { modes: ['orig', 'trans'], word: true }; }
+  })();
+  function mbSaveTabLyricPrefs() {
+    try { localStorage.setItem(MB_TAB_LYRIC_KEY, JSON.stringify(MB_TAB_LYRIC)); } catch (e) {}
+  }
+  function mbCaptureTabletLyricPrefs() {
+    if (MB_IS_PHONE) return;
+    try {
+      if (typeof pf !== 'undefined' && Array.isArray(pf.lyricModes)) {
+        const ms = pf.lyricModes.filter(function (m) { return m === 'orig' || m === 'trans'; });
+        if (ms.length) MB_TAB_LYRIC.modes = ms;
+      }
+      if (typeof S !== 'undefined' && S.settings && typeof S.settings.wordLyrics === 'boolean') {
+        MB_TAB_LYRIC.word = S.settings.wordLyrics === true;
+      }
+      mbSaveTabLyricPrefs();
+    } catch (e) {}
+  }
+  function mbApplyTabletLyricPrefs() {
+    if (MB_IS_PHONE) return;
+    try {
+      const modes = MB_TAB_LYRIC.modes.length ? MB_TAB_LYRIC.modes : ['orig', 'trans'];
+      if (typeof pf !== 'undefined' && Array.isArray(pf.lyricModes)) {
+        pf.lyricModes = modes.slice();
+        if (typeof syncPFLyricModeButtons === 'function') syncPFLyricModeButtons();
+      }
+      if (typeof S !== 'undefined' && S.settings) {
+        S.settings.wordLyrics = MB_TAB_LYRIC.word === true;
+        S.settings.lyricWordOptOut = true;
+        if (S.settings.wordLyrics && typeof synthWordTimings === 'function') {
+          if (S.lyrics && S.lyrics.length) synthWordTimings(S.lyrics);
+          if (typeof pf !== 'undefined' && pf.lyrics && pf.lyrics.length) synthWordTimings(pf.lyrics);
+        }
+        if (typeof syncPFWordToggle === 'function') syncPFWordToggle();
+        if (typeof renderLyricsLines === 'function') renderLyricsLines();
+        if (typeof pf !== 'undefined' && pf.lyrics && pf.lyrics.length && typeof renderPFLyrics === 'function') {
+          renderPFLyrics(pf.lyrics);
+        }
+        if (typeof syncTabletTransBtn === 'function') syncTabletTransBtn();
+      }
+    } catch (e) {}
+  }
+
   function mbSyncUiChrome() {
     const l = document.getElementById('mb-phone-css');
     if (l) l.media = MB_IS_PHONE ? 'all' : 'not all';
     document.documentElement.classList.toggle('mb-phone', MB_IS_PHONE);
     document.documentElement.classList.toggle('mb-tablet', !MB_IS_PHONE);
+    // 平板端去掉独立沉浸式界面（pf-immo 大重排 + 底部四键）：静置只淡出上下操作层。
+    // 手机端保持原逻辑（其自动沉浸本身已关，只保留手动全屏按钮）。
+    window.__mbNoImmersiveMode = !MB_IS_PHONE;
+    if (!MB_IS_PHONE) {
+      const pel = document.getElementById('player-full');
+      if (pel) pel.classList.remove('pf-immo');
+    } else {
+      try { if (window.__mbIdleBars) window.__mbIdleBars.show(); } catch (e) {}
+    }
   }
   function mbUpdateVerChip() {
     try {
-      const ver = String((window.mb && window.mb.version) || '').replace(/-android$/, '') || '1.1.0';
+      const ver = String((window.mb && window.mb.version) || '').replace(/-android$/, '') || '1.1.1';
       const label = MB_IS_PHONE ? '手机端' : '平板端';
       const chip = document.getElementById('mb-ver-chip');
       if (chip) chip.textContent = label + ' ' + ver;
@@ -49,6 +118,9 @@
         box.textContent = label + ' v' + ver;
         box.title = 'MusicSMX ' + label + ' ' + ver;
       }
+      const tab = document.getElementById('mb-tab-ver');
+      if (tab) tab.dataset.version = ver;
+      try { if (typeof renderTabVer === 'function') renderTabVer(); } catch (e) {}
     } catch (e) {}
   }
   // 折叠屏展开/折叠、旋转等场景：自动模式下宽度跨过阈值时原地切换界面，
@@ -117,15 +189,20 @@
       if (b) b.remove();
       installImmoControls();
     } catch (e) {}
+    // 手机端强制开的逐字 / 临时「译」开关只在手机模式生效，回到平板恢复平板自己的歌词偏好
+    try { mbApplyTabletLyricPrefs(); } catch (e) {}
+    try { installTabletAlbumSimp(); } catch (e) {}
   }
   function mbApplyAutoModeIfNeeded() {
     if (MB_UI_PREF !== 'auto') return false;
     const next = mbCalcUiMode('auto');
     if (next === MB_UI_MODE) return false;
+    if (!MB_IS_PHONE && next === 'phone') mbCaptureTabletLyricPrefs();
     MB_UI_MODE = next;
     MB_IS_PHONE = next === 'phone';
     mbSyncUiChrome();
     mbUpdateVerChip();
+    try { if (!MB_IS_PHONE) mbAutoCheckUpdate(); } catch (e) {}
     if (MB_IS_PHONE) mbInstallPhoneUi(); else mbCleanupPhoneUi();
     if (MB_IS_PHONE) mbKickVolumeLock();
     return true;
@@ -145,8 +222,10 @@
     setPref: function (pref) {
       if (pref !== 'auto' && pref !== 'phone' && pref !== 'tablet') pref = 'auto';
       try { localStorage.setItem('smx_ui_mode', pref); } catch (e) {}
+      const nextMode = mbCalcUiMode(pref);
+      if (!MB_IS_PHONE && nextMode === 'phone') mbCaptureTabletLyricPrefs();
       MB_UI_PREF = pref;
-      MB_UI_MODE = mbCalcUiMode(pref);
+      MB_UI_MODE = nextMode;
       MB_IS_PHONE = MB_UI_MODE === 'phone';
       mbSyncUiChrome();
       mbUpdateVerChip();
@@ -896,7 +975,7 @@
   const AUDIO_RE = /\.(mp3|flac|wav|ogg|oga|opus|m4a|aac|mp4|webm|aif|aiff)$/i;
 
   const mb = {
-    version: '1.1.0-android',
+    version: '1.1.1-android',
 
     // ---- 曲库 ----
     pickFolders: function () {
@@ -1347,6 +1426,45 @@
 
   window.mb = mb;
   window.__preloadOk = true;
+
+  // 配置读写收口：手机端强制逐字/临时翻译不落盘；平板端读写永远用平板自己的歌词偏好
+  (function () {
+    const rawGetConfig = mb.getConfig.bind(mb);
+    const rawSetConfig = mb.setConfig.bind(mb);
+    mb.getConfig = function () {
+      return rawGetConfig().then(function (cfg) {
+        cfg = cfg || {};
+        if (!MB_IS_PHONE) {
+          cfg.settings = cfg.settings || {};
+          cfg.settings.wordLyrics = MB_TAB_LYRIC.word === true;
+          cfg.settings.lyricWordOptOut = true;
+          cfg.lyricDisplay = cfg.lyricDisplay || {};
+          cfg.lyricDisplay.modes = MB_TAB_LYRIC.modes.slice();
+        }
+        return cfg;
+      });
+    };
+    mb.setConfig = function (cfg) {
+      cfg = cfg || {};
+      if (MB_IS_PHONE) {
+        if (cfg.settings) {
+          cfg.settings.wordLyrics = MB_TAB_LYRIC.word === true;
+          cfg.settings.lyricWordOptOut = true;
+        }
+        if (cfg.lyricDisplay) cfg.lyricDisplay.modes = MB_TAB_LYRIC.modes.slice();
+      } else {
+        if (cfg.settings && typeof cfg.settings.wordLyrics === 'boolean') {
+          MB_TAB_LYRIC.word = cfg.settings.wordLyrics === true;
+        }
+        if (cfg.lyricDisplay && Array.isArray(cfg.lyricDisplay.modes)) {
+          const ms = cfg.lyricDisplay.modes.filter(function (m) { return m === 'orig' || m === 'trans'; });
+          if (ms.length) MB_TAB_LYRIC.modes = ms;
+        }
+        mbSaveTabLyricPrefs();
+      }
+      return rawSetConfig(cfg);
+    };
+  })();
 
   // ---------------- 系统栏配色同步（状态栏/导航栏跟软件底色一致） --------------
 
@@ -2574,6 +2692,7 @@
   let IMMO_GUARD_UNTIL = 0;
 
   function isImmersive() {
+    if (window.__mbNoImmersiveMode) return false;
     const pf = playerFullEl();
     return !!(pf && pf.classList.contains('pf-immo'));
   }
@@ -2696,6 +2815,8 @@
   function setImmersive(on) {
     const pf = playerFullEl();
     if (!pf) return;
+    // 平板端已去掉独立沉浸式界面，禁止再进入 pf-immo 重排
+    if (on && window.__mbNoImmersiveMode) return;
     // 状态已经到了就别再走一遍：重复调用会再拍一次快照、再放一遍动画，
     // 表现出来就是用户说的「点了之后闪一下」/「五秒后二次放大」。
     if (pf.classList.contains('pf-immo') === !!on) return;
@@ -2771,6 +2892,52 @@
         if (!isImmersive()) return;
         setImmersive(false);
       }
+    };
+  } catch (e) {}
+
+  // 平板端静置隐藏操作层（#player-full.idle）时，同步收起系统状态栏和底部手势条。
+  // 这里只动系统栏，不切 pf-immo，也不改变页面内布局；退出静置或离开播放页时恢复。
+  let IDLE_BARS_ON = false;
+  let IDLE_BARS_RESTORE_TIMER = 0;
+  function freezeIdleInsets(pf) {
+    try {
+      const cs = getComputedStyle(document.documentElement);
+      ['--mb-top', '--mb-left', '--mb-right', '--mb-bottom'].forEach(function (name) {
+        if (!pf.style.getPropertyValue(name + '-frozen')) {
+          pf.style.setProperty(name + '-frozen', cs.getPropertyValue(name).trim() || '0px');
+        }
+      });
+    } catch (e) {}
+  }
+  function setIdleBars(on) {
+    const pf = playerFullEl();
+    if (!pf) return;
+    clearTimeout(IDLE_BARS_RESTORE_TIMER);
+    if (on) {
+      if (MB_IS_PHONE || IDLE_BARS_ON) return;
+      IDLE_BARS_ON = true;
+      freezeIdleInsets(pf);
+      pf.classList.add('mb-bars-idle');
+      try { nativeCall('setImmersiveBars', { on: true }).catch(function () {}); } catch (e) {}
+    } else {
+      if (!IDLE_BARS_ON) return;
+      IDLE_BARS_ON = false;
+      pf.classList.remove('mb-bars-idle');
+      try { nativeCall('setImmersiveBars', { on: false }).catch(function () {}); } catch (e) {}
+      // 等系统栏弹回、insets 推稳后再解冻，避免恢复时再漂一下
+      IDLE_BARS_RESTORE_TIMER = setTimeout(function () {
+        if (IDLE_BARS_ON) return;
+        pf.style.removeProperty('--mb-top-frozen');
+        pf.style.removeProperty('--mb-left-frozen');
+        pf.style.removeProperty('--mb-right-frozen');
+        pf.style.removeProperty('--mb-bottom-frozen');
+      }, 650);
+    }
+  }
+  try {
+    window.__mbIdleBars = {
+      hide: function () { setIdleBars(true); },
+      show: function () { setIdleBars(false); }
     };
   } catch (e) {}
 
@@ -2929,7 +3096,7 @@
       if (pf.lyrics && pf.lyrics.length && typeof renderPFLyrics === 'function') {
         renderPFLyrics(pf.lyrics);
       }
-      if (typeof saveConfig === 'function') saveConfig();
+      // 手机端「译」是临时开关，不保存到 config（避免覆盖平板端歌词显示偏好）
     } catch (e) {}
     syncTransBtn();
   }
@@ -3860,6 +4027,156 @@
     }
   }
 
+  // ---------------- 平板端：专辑页精简布局（对齐手机端交互） ----------------
+  // 1) 顶部原文/翻译/逐字工具条整条隐藏（CSS），逐字默认常开；
+  // 2) 下方补一颗「译」字钮控制翻译，开启时原文+翻译同一竖列上下叠放；
+  // 3) 左下角原来的全屏键换成返回键，位置与歌单页左下角专辑缩略图一致。
+  function mbTabTransHasContent() {
+    try {
+      if (typeof pfHasModeContent === 'function') return pfHasModeContent('trans');
+      return !!(typeof pf !== 'undefined' && pf.lyrics && pf.lyrics.some(function (l) {
+        return l && l.ttext && String(l.ttext).trim();
+      }));
+    } catch (e) { return false; }
+  }
+  function mbTabTransOn() {
+    try {
+      return !!(typeof pf !== 'undefined' && pf.lyricModes &&
+        pf.lyricModes.indexOf('trans') >= 0 && mbTabTransHasContent());
+    } catch (e) { return false; }
+  }
+  function syncTabletTransBtn() {
+    const b = document.getElementById('mb-tab-trans');
+    if (!b) return;
+    const on = mbTabTransOn();
+    b.classList.toggle('on', on);
+    b.setAttribute('aria-pressed', on ? 'true' : 'false');
+    b.title = on ? '隐藏翻译' : '显示翻译';
+  }
+  function mbSetTabletTrans(on) {
+    if (MB_IS_PHONE) return;
+    try {
+      if (typeof pf === 'undefined') return;
+      if (on && !mbTabTransHasContent()) {
+        if (typeof toast === 'function') toast('本首暂无翻译歌词');
+        syncTabletTransBtn();
+        return;
+      }
+      pf.lyricModes = on ? ['orig', 'trans'] : ['orig'];
+      MB_TAB_LYRIC.modes = pf.lyricModes.slice();
+      mbSaveTabLyricPrefs();
+      if (typeof syncPFLyricModeButtons === 'function') syncPFLyricModeButtons();
+      if (pf.lyrics && pf.lyrics.length && typeof renderPFLyrics === 'function') {
+        renderPFLyrics(pf.lyrics);
+      }
+      if (typeof saveConfig === 'function') saveConfig();
+    } catch (e) {}
+    syncTabletTransBtn();
+  }
+  // 返回键跟歌单页左下角专辑缩略图严格对齐：读 #player #cover 的实际矩形，
+  // 换算成视口坐标（fixed 定位），无论横竖屏 / 折叠屏都贴在同一位置。
+  function syncTabletBackPos() {
+    if (MB_IS_PHONE) return;
+    try {
+      const cover = document.querySelector('#player #cover');
+      if (!cover) return;
+      const r = cover.getBoundingClientRect();
+      if (!r || r.width < 1) return;
+      const st = document.documentElement.style;
+      st.setProperty('--mb-tab-back-left', r.left + 'px');
+      st.setProperty('--mb-tab-back-bottom', (window.innerHeight - r.bottom) + 'px');
+      st.setProperty('--mb-tab-back-size', r.width + 'px');
+    } catch (e) {}
+  }
+  function installTabletAlbumSimp() {
+    if (MB_IS_PHONE) return;
+    syncTabletBackPos();
+    if (!window.__mbTabBackResize) {
+      window.__mbTabBackResize = true;
+      window.addEventListener('resize', syncTabletBackPos);
+      window.addEventListener('orientationchange', function () { setTimeout(syncTabletBackPos, 180); });
+    }
+    // 「译」钮挂在 .pf-center 末尾：左侧 3 键 + 播放键 + 右侧 3 键（下一首/播放列表/译），
+    // 播放键仍严格落在屏幕正中，同时「译」出现在播放列表右侧、收藏左侧。
+    const center = document.querySelector('#player-full .pf-center');
+    if (center && !document.getElementById('mb-tab-trans')) {
+      const b = document.createElement('button');
+      b.id = 'mb-tab-trans';
+      b.className = 'pf-ctl mb-tab-trans';
+      b.textContent = '译';
+      b.title = '显示翻译';
+      b.setAttribute('aria-pressed', 'false');
+      b.addEventListener('click', function (e) {
+        e.stopPropagation();
+        const next = !mbTabTransOn();
+        if (next && !mbTabTransHasContent()) {
+          try { if (typeof toast === 'function') toast('本首暂无翻译歌词'); } catch (err) {}
+          syncTabletTransBtn();
+          return;
+        }
+        mbSetTabletTrans(next);
+      });
+      ['pointerdown', 'mousedown', 'touchstart', 'touchend', 'mousemove'].forEach(function (ev) {
+        b.addEventListener(ev, function (e) { e.stopPropagation(); }, { passive: true });
+      });
+      center.appendChild(b);
+    }
+    syncTabletTransBtn();
+    // 左下角返回键：提到 #player-full 下做 fixed 定位，位置对齐歌单页左下角专辑缩略图
+    let back = document.getElementById('mb-tab-pf-back');
+    if (!back) {
+      const pfRoot = document.querySelector('#player-full');
+      if (pfRoot) {
+        back = document.createElement('button');
+        back.id = 'mb-tab-pf-back';
+        back.className = 'pf-ctl mb-fs-btn mb-tab-pf-back';
+        back.title = '返回';
+        back.innerHTML = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M15 5 8 12l7 7"/></svg>';
+        back.addEventListener('click', function (e) {
+          e.stopPropagation();
+          try { if (typeof closePlayerFull === 'function') closePlayerFull(); } catch (err) {}
+        });
+        ['pointerdown', 'mousedown', 'touchstart', 'touchend', 'mousemove'].forEach(function (ev) {
+          back.addEventListener(ev, function (e) { e.stopPropagation(); }, { passive: true });
+        });
+        pfRoot.appendChild(back);
+      }
+    }
+    // 底部左侧两枚胶囊：字号倍率、歌词偏移（把右侧隐藏面板里的控件搬进底栏，
+    // 复用原数据绑定和事件，不额外造第二套逻辑）。返回键独立定位，不占这里的宽度；
+    // 胶囊内部用 CSS order 排成 − 数值 +。
+    const side = document.querySelector('#player-full .pf-side-left');
+    if (side) {
+      let adjust = document.getElementById('mb-tab-adjust');
+      if (!adjust) {
+        adjust = document.createElement('div');
+        adjust.id = 'mb-tab-adjust';
+        adjust.className = 'mb-tab-adjust';
+      }
+      if (adjust.parentElement !== side) side.appendChild(adjust);
+      const panel = document.querySelector('#player-full .pf-spacing-panel');
+      if (panel) {
+        const fsVal = panel.querySelector('[data-fs-val]');
+        const loVal = panel.querySelector('[data-lo-val]');
+        const fsItem = fsVal && fsVal.closest ? fsVal.closest('.pf-spacing-item') : null;
+        const loItem = loVal && loVal.closest ? loVal.closest('.pf-spacing-item') : null;
+        if (fsItem && fsItem.parentElement !== adjust) adjust.appendChild(fsItem);
+        if (loItem && loItem.parentElement !== adjust) adjust.appendChild(loItem);
+      }
+      adjust.querySelectorAll('[data-fs], [data-lo]').forEach(function (btn) {
+        const attr = btn.hasAttribute('data-fs') ? btn.getAttribute('data-fs') : btn.getAttribute('data-lo');
+        const dir = parseInt(attr, 10) || 0;
+        if (dir !== 0) btn.textContent = dir > 0 ? '+' : '−';
+      });
+    }
+    if (!window.__mbTabTransTimer) {
+      window.__mbTabTransTimer = setInterval(function () {
+        syncTabletTransBtn();
+        syncTabletBackPos();
+      }, 1000);
+    }
+  }
+
   function installPosterFs() {
     const ctl = document.querySelector('#player-full .pf-controls');
     if (!ctl) return;
@@ -3945,6 +4262,11 @@
     installPosterFs();
     setTimeout(installPosterFs, 800);
     setTimeout(installPosterFs, 2500);
+    // 平板端专辑页精简交互：下方「译」+ 左下角返回键（顶部工具条由 CSS 隐藏）
+    if (!MB_IS_PHONE) {
+      installTabletAlbumSimp();
+      [500, 1500, 3000, 6000].forEach(function (ms) { setTimeout(installTabletAlbumSimp, ms); });
+    }
     // 沉浸态的环境色背景（1.0.35 第八版）：封面放大虚化铺满整屏
     installAmbient();
     setTimeout(installAmbient, 800);
@@ -4826,7 +5148,10 @@
   // 流程：查 GitHub Release → 比版本号 → 下载到 cache/updates（带进度）→ 交系统安装器。
   // 签名/包名先在原生下载日志里验过，不一致就不往系统安装器里送，免得只留一句"未安装"。
 
-  const UPD = { phase: 'idle', info: null, path: null, apk: null, busy: false, installed: false };
+  const UPD = {
+    phase: 'idle', info: null, path: null, apk: null, busy: false, installed: false,
+    latest: '', percent: 0, error: '', autoChecked: false
+  };
 
   function verParts(v) {
     // 'MusicSMX-Android-v1.0.20' / 'android-v1.0.20' / 'phone-v1.0.0' / 'v1.0.20' / '1.0.20' / '1.0.3-beta' 都能吃
@@ -4933,44 +5258,140 @@
     return (mb && mb.version ? String(mb.version).replace(/-android$/, '') : '');
   }
 
-  /** 点第一下：去 GitHub 看有没有新版本 */
-  function doCheckUpdate() {
+  /** 平板端顶栏版本胶囊（对齐 PC 端 update-chip 状态机） */
+  function renderTabVer() {
+    const el = document.getElementById('mb-tab-ver');
+    if (!el) return;
+    const ver = updCurrentVersion() || el.dataset.version || '1.1.1';
+    el.dataset.version = ver;
+    let text = 'v' + ver;
+    let cls = '';
+    let title = '当前版本 v' + ver + '（已是最新，点一下检查更新）';
+    if (UPD.phase === 'checking') {
+      title = '正在检查更新…';
+    } else if (UPD.phase === 'ready') {
+      text = '有更新版本';
+      cls = 'avail';
+      title = '发现新版本 ' + (UPD.latest || '') + '（当前 v' + ver + '），点击查看更新并下载';
+    } else if (UPD.phase === 'downloading') {
+      text = '下载中 ' + UPD.percent + '%';
+      cls = 'avail busy';
+      title = '新版本 ' + (UPD.latest || '') + ' 正在下载…';
+    } else if (UPD.phase === 'downloaded') {
+      text = '安装 ' + (UPD.latest || '新版本');
+      cls = 'avail';
+      title = '新版本 ' + (UPD.latest || '') + ' 已下载好，点击安装';
+    } else if (UPD.phase === 'sigMismatch') {
+      text = '去网页下载';
+      cls = 'avail';
+      title = '安装包签名不一致，点击打开网页手动下载';
+    } else if (UPD.phase === 'error') {
+      title = '上次检查更新失败：' + (UPD.error || '网络错误') + '（点一下重试）';
+    } else if (UPD.phase === 'latest') {
+      title = '当前版本 v' + ver + '（已是最新，点一下重新检查）';
+    }
+    el.textContent = text;
+    el.className = 'mb-tab-ver' + (cls ? ' ' + cls : '');
+    el.title = title;
+    el.dataset.phase = UPD.phase;
+  }
+
+  function openUpdateReleasePage() {
+    const url = (UPD.info && UPD.info.htmlUrl) || 'https://github.com/sunmanxu/MusicSMX-Android/releases';
+    mb.openUpdatePage(url);
+  }
+
+  function showUpdateFoundModal(r, cur) {
+    const size = r && r.asset ? fmtMB(r.asset.size) : '';
+    const latestShow = UPD.latest || ('v' + String((r && r.tag) || '').replace(/^v/i, ''));
+    openUpdateModal({
+      title: '发现新版本 ' + latestShow,
+      sub: '当前版本 ' + cur + (size ? ' · 安装包 ' + size : ''),
+      notes: r && r.notes,
+      okText: '下载并安装',
+      laterText: '稍后',
+      onOk: doDownloadAndInstall
+    });
+  }
+
+  function bindTabVer() {
+    const el = document.getElementById('mb-tab-ver');
+    if (!el || el.dataset.bound === '1') return;
+    el.dataset.bound = '1';
+    el.addEventListener('click', function (e) {
+      e.preventDefault();
+      e.stopPropagation();
+      if (UPD.busy) {
+        if (UPD.phase === 'downloading') {
+          try { toast('新版本正在下载 ' + UPD.percent + '%'); } catch (_) {}
+        }
+        return;
+      }
+      if (UPD.phase === 'downloaded') { installDownloaded(); return; }
+      if (UPD.phase === 'sigMismatch') { openUpdateReleasePage(); return; }
+      if (UPD.phase === 'ready' && UPD.info) {
+        const cur = (UPD.info.current && UPD.info.current.versionName) || updCurrentVersion();
+        showUpdateFoundModal(UPD.info, cur);
+        return;
+      }
+      doCheckUpdate();
+    });
+    renderTabVer();
+  }
+
+  function mbAutoCheckUpdate() {
+    if (typeof MB_IS_PHONE !== 'undefined' && MB_IS_PHONE) return;
+    if (UPD.autoChecked || UPD.busy || UPD.phase !== 'idle') return;
+    UPD.autoChecked = true;
+    setTimeout(function () {
+      if (!MB_IS_PHONE && UPD.phase === 'idle' && !UPD.busy) doCheckUpdate({ silent: true });
+    }, 1500);
+  }
+
+  /** 点第一下：去 GitHub 看有没有新版本；silent=true 时启动静默检查，不弹窗 */
+  function doCheckUpdate(opts) {
+    opts = opts || {};
+    const silent = !!opts.silent;
     if (UPD.busy) return;
     UPD.busy = true;
     UPD.installed = false;
-    updBtn('检查中…');
-    updBar(0, false);
-    updLine('正在查 GitHub 上的最新版本…', 'warn');
+    UPD.error = '';
+    UPD.phase = 'checking';
+    renderTabVer();
+    if (!silent) {
+      updBtn('检查中…');
+      updBar(0, false);
+      updLine('正在查 GitHub 上的最新版本…', 'warn');
+    }
     mb.checkUpdate().then(function (r) {
       UPD.busy = false;
       updBtn('检查更新');
       if (!r || !r.ok) {
         const msg = (r && r.error) || '检查失败';
-        updLine('检查失败：' + msg + '（网络不通或仓库还没发过 Release）', 'bad');
+        UPD.error = msg;
+        UPD.phase = 'error';
+        renderTabVer();
+        if (!silent) updLine('检查失败：' + msg + '（网络不通或仓库还没发过 Release）', 'bad');
         return;
       }
       UPD.info = r;
-      const cur = (r.current && r.current.versionName) || UPD.currentVersion();
+      const cur = (r.current && r.current.versionName) || updCurrentVersion();
       const latest = r.tag || '';
       const latestShow = String(latest).replace(/^(?:musicsmx-)?(?:android|phone)-v/i, 'v');
+      UPD.latest = latestShow;
       if (cmpVer(latest, cur) > 0) {
         UPD.phase = 'ready';
+        renderTabVer();
         const size = r.asset ? fmtMB(r.asset.size) : '';
         updLine('发现新版本 ' + latestShow + '（当前 ' + cur + (size ? '，安装包 ' + size : '') + '）', 'good');
         updBtn('下载并安装');
-        // 说明放进独立弹窗：点「下载并安装」直接接着走下载流程，「稍后」就关掉
-        openUpdateModal({
-          title: '发现新版本 ' + latestShow,
-          sub: '当前版本 ' + cur + (size ? ' · 安装包 ' + size : ''),
-          notes: r.notes,
-          okText: '下载并安装',
-          laterText: '稍后',
-          onOk: doDownloadAndInstall
-        });
+        // 静默检查只把顶栏胶囊点亮成「有更新版本」，不打扰正在听歌
+        if (!silent) showUpdateFoundModal(r, cur);
       } else {
         UPD.phase = 'latest';
+        renderTabVer();
         updLine('已是最新版本（' + cur + '，GitHub 上最新是 ' + latestShow + '）', 'good');
-        openUpdateModal({
+        if (!silent) openUpdateModal({
           title: '已是最新版本',
           sub: '当前版本 ' + cur + ' · GitHub 最新 ' + latestShow,
           notes: r.notes,
@@ -4981,7 +5402,11 @@
     }).catch(function (e) {
       UPD.busy = false;
       updBtn('检查更新');
-      updLine('检查失败：' + String(e && e.message || e), 'bad');
+      const msg = String(e && e.message || e);
+      UPD.error = msg;
+      UPD.phase = 'error';
+      renderTabVer();
+      if (!silent) updLine('检查失败：' + msg, 'bad');
     });
   }
 
@@ -4991,17 +5416,24 @@
     const info = UPD.info;
     if (!info || !info.asset) { updLine('没拿到安装包地址，重新检查一次', 'bad'); return; }
     UPD.busy = true;
+    UPD.phase = 'downloading';
+    UPD.percent = 0;
+    renderTabVer();
     updBtn('下载中…');
     updLine('开始下载…', 'warn');
     updBar(0, true);
     mb.downloadUpdate(info.asset.url, info.asset.name, info.asset.size, function (p) {
       const pct = Number(p.percent) >= 0 ? Number(p.percent) : 0;
+      UPD.percent = Math.max(0, Math.min(100, Math.round(pct)));
+      renderTabVer();
       updBar(pct, true);
       updLine('下载中 ' + pct + '%（' + fmtMB(p.bytes) + ' / ' + fmtMB(p.total) + '）', 'warn');
     }).then(function (r) {
       updBar(100, false);
       if (!r || !r.ok) {
         UPD.busy = false;
+        UPD.phase = 'ready';
+        renderTabVer();
         updBtn('重试下载');
         updLine('下载失败：' + ((r && r.error) || '未知错误'), 'bad');
         return;
@@ -5010,7 +5442,10 @@
       UPD.path = r.path;
       if (r.samePackage === false) {
         UPD.busy = false;
-        updBtn('去网页下载');
+        UPD.phase = 'error';
+        UPD.error = '安装包不是本应用的安装包（' + (r.apkPackage || '?') + '）';
+        renderTabVer();
+        updBtn('重新检查');
         updLine('这个包不是本应用的安装包（' + (r.apkPackage || '?') + '），没有安装', 'bad');
         return;
       }
@@ -5018,15 +5453,20 @@
         // 同一个包名、不同签名：系统只会报"未安装"。先讲清楚，给出两条路。
         UPD.busy = false;
         UPD.phase = 'sigMismatch';
+        renderTabVer();
         updBtn('去网页下载');
         updLine('包装好了，但签名和当前版本不一致（来自 CI 构建的包），系统不会覆盖安装；'
           + '可以「卸载重装」（配置会清空）或从网页手动下载', 'bad');
         return;
       }
       UPD.busy = false;
+      UPD.phase = 'downloaded';
+      renderTabVer();
       installDownloaded();
     }).catch(function (e) {
       UPD.busy = false;
+      UPD.phase = 'ready';
+      renderTabVer();
       updBtn('重试下载');
       updLine('下载失败：' + String(e && e.message || e), 'bad');
     });
@@ -5034,11 +5474,16 @@
 
   function installDownloaded() {
     if (!UPD.path) return;
+    if (UPD.busy) return;
+    UPD.busy = true;
+    UPD.phase = 'downloaded';
+    renderTabVer();
     updBtn('安装中…');
     updLine('交给系统安装器…', 'warn');
     mb.installUpdate(UPD.path).then(function (r) {
       UPD.busy = false;
       if (!r || !r.ok) {
+        renderTabVer();
         if (r && r.needPermission) {
           updBtn('已下载 · 继续安装');
           updLine('需要允许「安装未知应用」：已在设置页打开开关位置，打开后回来再点一次这个按钮', 'warn');
@@ -5049,16 +5494,20 @@
         return;
       }
       UPD.installed = true;
+      renderTabVer();
       updBtn('重新检查');
       updLine('已调起系统安装器，按提示完成安装即可（装完启动就是新版本）', 'good');
     }).catch(function (e) {
       UPD.busy = false;
+      renderTabVer();
       updBtn('重试安装');
       updLine('安装失败：' + String(e && e.message || e), 'bad');
     });
   }
 
   function installUpdateCenter() {
+    bindTabVer();
+    mbAutoCheckUpdate();
     const old = document.getElementById('btn-check-update');
     if (!old || old.getAttribute('data-mb-upd') === '1') return;
     // app.js 里那句"即将上线"的占位 handler 是匿名函数，摘不掉，
@@ -5073,11 +5522,7 @@
       if (UPD.busy) return;
       // 状态机：idle/检查完但没新版 → 重新检查；有新版 → 下载安装；签名冲突 → 去网页
       if (UPD.phase === 'ready') { doDownloadAndInstall(); return; }
-      if (UPD.phase === 'sigMismatch') {
-        const url = (UPD.info && UPD.info.htmlUrl) || 'https://github.com/sunmanxu/MusicSMX-Android/releases';
-        mb.openUpdatePage(url);
-        return;
-      }
+      if (UPD.phase === 'sigMismatch') { openUpdateReleasePage(); return; }
       if (UPD.path && !UPD.installed) { installDownloaded(); return; }
       doCheckUpdate();
     });

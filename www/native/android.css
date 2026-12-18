@@ -67,6 +67,21 @@ html {
   padding-right: var(--mb-right-frozen, 0px);
 }
 
+/* 平板端静置隐藏操作层时，系统状态栏和底部手势条也一起收起（不切 pf-immo 布局）。
+   留白同样冻结在收起前，避免系统栏消失时封面和底栏整块跳动。 */
+#player-full.mb-bars-idle {
+  padding-top: calc(var(--mb-top-frozen, 0px) + var(--mb-extra-top, 0px));
+  padding-right: var(--mb-right-frozen, 0px);
+  padding-bottom: var(--mb-bottom-frozen, env(safe-area-inset-bottom, 0px));
+  padding-left: var(--mb-left-frozen, 0px);
+}
+
+/* 顶部「补齐歌词」等修复进度条：轨道改成和底部进度条一致的半透明白，不再是实心灰蓝 */
+#autofix-bar .autofix-bar-progress-wrap,
+#batchdl-bar .autofix-bar-progress-wrap {
+  background: rgba(255, 255, 255, 0.16) !important;
+}
+
 /* 3) 触屏手感：禁掉长按弹菜单、双击缩放、文本选中，滚动条换成触屏惯性 */
 html,
 body {
@@ -1307,8 +1322,8 @@ textarea {
    整行一起收掉，免得留一条空灰条；排序仍可从侧栏「排序」菜单用 */
 #track-head { display: none !important; }
 
-/* §30 1.0.20：左上角 logo 改用真图标（用户给的 MusicSMX-icon-1024.png 派生） */
-#logo-home .logo-icon { padding: 0; overflow: hidden; background: #1A1D26; }
+/* §30 1.0.20：左上角 logo 改用真图标（现同步桌面端新版纯黑底白橙大 M） */
+#logo-home .logo-icon { padding: 0; overflow: hidden; background: #000; border-color: transparent; }
 #logo-home .logo-icon img {
   width: 100%; height: 100%; display: block; object-fit: cover;
   border-radius: inherit;
@@ -2019,4 +2034,524 @@ textarea {
   }
   html.mb-tablet #content { min-width: 0 !important; }
   html.mb-tablet .track-row { min-width: 0 !important; }
+}
+
+/* ==========================================================================
+ * 平板端顶栏版本胶囊（1.1.x）
+ * 从设置面板 / 左下角挪出来，放在设置齿轮右侧、整个顶栏最右并贴屏幕右边。
+ * 逻辑对齐 PC 端 update-chip：默认浅绿 vX.Y.Z；有更新变橙「有更新版本」；
+ * 下载中显示百分比；下载完成显示「安装 vX」。手机端继续用原设置面板版本号。
+ * ========================================================================== */
+#mb-tab-ver { display: none; }
+html.mb-tablet #mb-tab-ver {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  flex-shrink: 0;
+  height: 24px;
+  padding: 0 9px;
+  margin: 0;
+  border: 1px solid rgba(74, 222, 128, 0.22);
+  border-radius: 20px;
+  background: rgba(74, 222, 128, 0.10);
+  color: rgba(74, 222, 128, 0.78);
+  font-family: inherit;
+  font-size: 11px;
+  font-weight: 500;
+  line-height: 1;
+  letter-spacing: 0.01em;
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+  cursor: pointer;
+  transition: color 0.18s, background 0.18s, border-color 0.18s;
+}
+html.mb-tablet #mb-tab-ver:active {
+  background: rgba(74, 222, 128, 0.18);
+  border-color: rgba(74, 222, 128, 0.4);
+}
+html.mb-tablet #mb-tab-ver.avail {
+  color: rgba(251, 146, 60, 0.9);
+  background: rgba(251, 146, 60, 0.12);
+  border-color: rgba(251, 146, 60, 0.30);
+}
+html.mb-tablet #mb-tab-ver.avail:active {
+  background: rgba(251, 146, 60, 0.20);
+  border-color: rgba(251, 146, 60, 0.48);
+}
+html.mb-tablet #mb-tab-ver.busy { cursor: default; }
+/* 平板端工具组整体靠右，版本胶囊是最后一个子项并贴屏幕右边 */
+html.mb-tablet #topbar .top-tools { margin-left: auto; }
+html.mb-tablet #topbar { padding-right: 2px !important; }
+/* 版本号既然挪到顶栏，设置面板标题和左下角旧角标在平板端隐藏 */
+html.mb-tablet #mb-ver-chip,
+html.mb-tablet #mb-corner-ver { display: none !important; }
+/* 手机宽度被强制切到平板端时别把顶栏撑爆 */
+@media (max-width: 560px) {
+  html.mb-tablet #topbar .top-tools { gap: 0 !important; }
+  html.mb-tablet #mb-tab-ver {
+    height: 22px;
+    padding: 0 6px;
+    font-size: 10px;
+    max-width: 76px;
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }
+}
+
+/* ==========================================================================
+ * 1.1.x 平板端专辑页精简布局（对齐手机端交互 + 新参考布局）
+ * ① 顶部原文/翻译/逐字工具条整条下线，逐字默认常开；
+ * ② 翻译由下方「译」钮控制，开启后原文+翻译同一竖列上下叠放；
+ * ③ 左下角原全屏键位换成返回键；其右侧两枚胶囊为「字号倍率 / 歌词偏移」；
+ * ④ 平板端不再进入 pf-immo 沉浸布局（只保留约 3 秒无操作淡出上下操作层）。
+ * 手机端样式全在 phone.css，这里只挂 html.mb-tablet 作用域，互不影响。
+ * ========================================================================== */
+html.mb-tablet #player-full .pf-lyrics-toolbar,
+html.mb-tablet #player-full .pf-lyric-head-row,
+html.mb-tablet #player-full #pf-close,
+html.mb-tablet #player-full #mb-pf-spacer,
+html.mb-tablet #player-full #mb-pf-fs,
+html.mb-tablet #player-full #pf-immo-ctl {
+  display: none !important;
+}
+/* 切到手机端时，平板专属按钮/胶囊不露出（避免残留） */
+html.mb-phone #mb-tab-trans,
+html.mb-phone #mb-tab-pf-back,
+html.mb-phone #mb-tab-adjust {
+  display: none !important;
+}
+
+/* 下方「译」钮：和其他底栏图标同尺寸，纯文字、无底色，开态只提亮 */
+html.mb-tablet #player-full .mb-tab-trans {
+  font-size: clamp(17px, 1.9vh, 21px) !important;
+  font-weight: 500;
+  line-height: 1;
+  color: rgba(255, 255, 255, 0.72);
+}
+html.mb-tablet #player-full .mb-tab-trans.on {
+  color: #fff;
+  text-shadow: none;
+}
+/* 「译」是纯文字热键：去掉 WebView 点完残留的圆形 hover 底和缩放 */
+html.mb-tablet #player-full .mb-tab-trans,
+html.mb-tablet #player-full .mb-tab-trans:hover,
+html.mb-tablet #player-full .mb-tab-trans:active,
+html.mb-tablet #player-full .mb-tab-trans:focus {
+  background: transparent !important;
+  background-color: transparent !important;
+  border: 0 !important;
+  border-radius: 0 !important;
+  box-shadow: none !important;
+  transform: none !important;
+  outline: none !important;
+  -webkit-tap-highlight-color: transparent;
+}
+/* 左下角返回键：fixed 定位到歌单页左下角专辑缩略图的同一矩形（变量由 bridge.js 按 #player #cover 实测） */
+html.mb-tablet #player-full .mb-tab-pf-back {
+  position: fixed !important;
+  left: var(--mb-tab-back-left, 18px) !important;
+  bottom: var(--mb-tab-back-bottom, 29px) !important;
+  width: var(--mb-tab-back-size, 40px) !important;
+  height: var(--mb-tab-back-size, 40px) !important;
+  z-index: 6;
+  color: rgba(255, 255, 255, 0.72);
+  background: transparent !important;
+  border: 0 !important;
+  box-shadow: none !important;
+  transform: none !important;
+  transition: opacity 0.45s ease, color 0.2s ease;
+  -webkit-tap-highlight-color: transparent;
+}
+html.mb-tablet #player-full .mb-tab-pf-back:hover,
+html.mb-tablet #player-full .mb-tab-pf-back:active {
+  background: transparent !important;
+  color: #fff;
+  transform: none !important;
+}
+html.mb-tablet #player-full .mb-tab-pf-back svg {
+  width: 21px;
+  height: 21px;
+}
+html.mb-tablet #player-full.idle .mb-tab-pf-back {
+  opacity: 0;
+  pointer-events: none !important;
+}
+
+/* 翻译开启（多列模式）时：原文一行、译文紧跟一行，同列上下叠放 */
+html.mb-tablet #player-full .pf-lyric-grid {
+  grid-template-columns: minmax(0, 1fr) !important;
+  column-gap: 0 !important;
+}
+html.mb-tablet #player-full .pf-lyric-row {
+  grid-template-columns: minmax(0, 1fr) !important;
+  row-gap: 2px !important;
+  padding: calc(6px * var(--lyric-spacing, 1)) 0 !important;
+}
+html.mb-tablet #player-full .pf-lyric-row .pf-lyric-cell {
+  min-height: 0 !important;
+  padding: 0 12px !important;
+  font-size: calc(clamp(16px, 2.55vh, 28px) * var(--lyric-scale, 1)) !important;
+  line-height: 1.5 !important;
+}
+html.mb-tablet #player-full .pf-lyric-row .pf-lyric-cell[data-mode="trans"],
+html.mb-tablet #player-full .pf-lyric-row .pf-lyric-cell[data-mode="roma"] {
+  font-size: calc(clamp(11px, 1.65vh, 18px) * var(--lyric-scale, 1)) !important;
+  line-height: 1.45 !important;
+}
+html.mb-tablet #player-full .pf-lyric-row .pf-lyric-cell:has(.pf-lyric-text:empty) {
+  display: none !important;
+}
+
+/* 底部胶囊：把右侧隐藏面板里的字号倍率/歌词偏移控件搬进底栏后改成横向药丸 */
+html.mb-tablet #player-full .mb-tab-adjust {
+  display: flex;
+  align-items: center;
+  gap: clamp(12px, 1.4vw, 20px);
+  flex-shrink: 0;
+}
+html.mb-tablet #player-full .mb-tab-adjust > .pf-spacing-item {
+  display: block;
+  margin: 0;
+}
+html.mb-tablet #player-full .mb-tab-adjust .pf-spacing-label {
+  display: none !important;
+}
+html.mb-tablet #player-full .mb-tab-adjust .lyric-offset.vertical {
+  flex-direction: row !important;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0 !important;
+  width: clamp(110px, 10.8vw, 136px);
+  height: clamp(35px, 5.2vh, 42px);
+  padding: 0 clamp(8px, 0.9vw, 12px) !important;
+  border-radius: 999px !important;
+  background: rgba(255, 255, 255, 0.055) !important;
+  box-sizing: border-box;
+}
+html.mb-tablet #player-full .mb-tab-adjust .lyric-offset.vertical .lo-btn {
+  width: 24px !important;
+  height: 100% !important;
+  font-size: clamp(14px, 1.8vh, 18px) !important;
+  color: rgba(255, 255, 255, 0.46) !important;
+  order: 3;
+}
+html.mb-tablet #player-full .mb-tab-adjust .lyric-offset.vertical .lo-btn[data-fs="-1"],
+html.mb-tablet #player-full .mb-tab-adjust .lyric-offset.vertical .lo-btn[data-lo="-1"] {
+  order: 1;
+}
+html.mb-tablet #player-full .mb-tab-adjust .lyric-offset.vertical .lo-val {
+  order: 2;
+  width: auto !important;
+  min-width: 42px !important;
+  padding: 0 !important;
+  font-size: clamp(11px, 1.35vh, 14px) !important;
+  line-height: 1 !important;
+  letter-spacing: 0 !important;
+  color: rgba(255, 255, 255, 0.56) !important;
+}
+
+/* 平板横屏（≥900px）：按参考图重排整页 —— 大封面在左、歌词同列在右、
+   底部一整行控制栏（返回 + 两胶囊 + 中间七键 + 右侧心/静音/音量）。 */
+@media (min-width: 900px) {
+  html.mb-tablet #player-full .pf-body {
+    justify-content: flex-start !important;
+    gap: clamp(28px, 6vw, 84px) !important;
+    padding-left: clamp(24px, 4.8vw, 64px) !important;
+    padding-right: clamp(18px, 3.2vw, 48px) !important;
+    max-width: none !important;
+  }
+  html.mb-tablet #player-full .pf-cover-col {
+    --pf-cover-size: clamp(240px, 50svh, 560px);
+    max-width: 50vw;
+    flex-shrink: 0;
+  }
+  html.mb-tablet #player-full .pf-cover {
+    width: var(--pf-cover-size) !important;
+    height: var(--pf-cover-size) !important;
+  }
+  html.mb-tablet #player-full .pf-lyrics-wrap {
+    flex: 1 1 auto;
+    max-width: 56vw;
+    height: clamp(320px, 78svh, 1100px);
+  }
+  html.mb-tablet #player-full .pf-title {
+    font-size: clamp(20px, 2.8vh, 32px);
+  }
+  html.mb-tablet #player-full .pf-meta {
+    margin-top: clamp(22px, 3.4vh, 34px);
+  }
+  html.mb-tablet #player-full .pf-lyric-line {
+    min-height: calc(clamp(30px, 4.8vh, 50px) * var(--lyric-spacing, 1));
+    padding: calc(4px * var(--lyric-spacing, 1)) 12px !important;
+    font-size: calc(clamp(16px, 2.55vh, 28px) * var(--lyric-scale, 1)) !important;
+    line-height: 1.5 !important;
+  }
+
+  html.mb-tablet #player-full .pf-bottom {
+    padding-left: clamp(24px, 5.4vw, 72px) !important;
+    padding-right: clamp(24px, 5.4vw, 72px) !important;
+    padding-bottom: clamp(8px, 1.2vh, 18px) !important;
+  }
+  html.mb-tablet #player-full .pf-controls {
+    display: grid !important;
+    grid-template-columns: minmax(0, 1fr) auto minmax(0, 1fr) !important;
+    align-items: center;
+    column-gap: clamp(10px, 1.2vw, 20px) !important;
+    position: static !important;
+  }
+  html.mb-tablet #player-full .pf-side-left {
+    grid-column: 1;
+    justify-self: start;
+    display: flex;
+    align-items: center;
+    justify-content: flex-start;
+    width: auto;
+    min-width: 0;
+    padding-left: clamp(12px, 3vw, 40px);
+    box-sizing: border-box;
+    gap: 0;
+  }
+  html.mb-tablet #player-full .pf-center {
+    grid-column: 2;
+    justify-self: center;
+    gap: clamp(10px, 1.27vw, 18px) !important;
+  }
+  html.mb-tablet #player-full .pf-center .pf-ctl {
+    width: clamp(42px, 4vh, 54px);
+    height: clamp(42px, 4vh, 54px);
+    font-size: clamp(20px, 2.2vh, 26px);
+  }
+  html.mb-tablet #player-full .pf-center .pf-ctl.pf-play {
+    width: clamp(52px, 5.2vh, 68px);
+    height: clamp(52px, 5.2vh, 68px);
+    font-size: clamp(22px, 2.6vh, 32px);
+  }
+  html.mb-tablet #player-full .pf-side-right {
+    grid-column: 3;
+    justify-self: end;
+    position: static;
+    transform: none;
+    top: auto;
+    right: auto;
+    margin-left: 0;
+    padding-right: 0 !important;
+    gap: 0 !important;
+  }
+  html.mb-tablet #player-full .pf-side-right .pf-ctl {
+    width: clamp(42px, 4vh, 54px);
+    height: clamp(42px, 4vh, 54px);
+    font-size: clamp(20px, 2.2vh, 26px);
+  }
+  html.mb-tablet #player-full .pf-vol-wrap {
+    gap: 6px;
+  }
+  html.mb-tablet #player-full #pf-volume.pf-volume {
+    width: clamp(120px, 13vw, 190px) !important;
+  }
+}
+
+/* 900~1180 宽的小平板横屏：参考图那套大尺寸底栏放不下，按比例收一档避免音量条出屏 */
+@media (min-width: 900px) and (max-width: 1180px) {
+  html.mb-tablet #player-full .pf-controls {
+    column-gap: 6px !important;
+  }
+  html.mb-tablet #player-full .pf-side-left {
+    width: auto;
+    padding-left: clamp(6px, 1.4vw, 20px);
+    gap: 0;
+  }
+  html.mb-tablet #player-full .mb-tab-adjust {
+    gap: 6px;
+  }
+  html.mb-tablet #player-full .mb-tab-adjust .lyric-offset.vertical {
+    width: clamp(84px, 10.6vw, 108px);
+    height: clamp(34px, 5vh, 40px);
+    padding: 0 8px !important;
+  }
+  html.mb-tablet #player-full .pf-center {
+    gap: 6px !important;
+  }
+  html.mb-tablet #player-full .pf-center .pf-ctl {
+    width: clamp(38px, 4vh, 44px);
+    height: clamp(38px, 4vh, 44px);
+    font-size: clamp(18px, 2.2vh, 23px);
+  }
+  html.mb-tablet #player-full .pf-center .pf-ctl.pf-play {
+    width: clamp(46px, 5.2vh, 56px);
+    height: clamp(46px, 5.2vh, 56px);
+    font-size: clamp(20px, 2.6vh, 27px);
+  }
+  html.mb-tablet #player-full .pf-side-right .pf-ctl {
+    width: clamp(38px, 4vh, 44px);
+    height: clamp(38px, 4vh, 44px);
+    font-size: clamp(18px, 2.2vh, 23px);
+  }
+  html.mb-tablet #player-full #pf-volume.pf-volume {
+    width: clamp(76px, 8vw, 104px) !important;
+  }
+}
+
+/* 大平板竖屏（≥900px 且高大于宽）：封面按宽度比例收一点，避免把歌词挤成窄条 */
+@media (orientation: portrait) and (min-width: 900px) {
+  html.mb-tablet #player-full .pf-body {
+    justify-content: flex-start !important;
+    gap: 5vw !important;
+    padding-left: 4vw !important;
+    padding-right: 3vw !important;
+    max-width: none !important;
+  }
+  html.mb-tablet #player-full .pf-cover-col {
+    --pf-cover-size: clamp(240px, 28vw, 340px);
+    max-width: 40vw !important;
+    flex-shrink: 0;
+  }
+  html.mb-tablet #player-full .pf-cover {
+    width: var(--pf-cover-size) !important;
+    height: var(--pf-cover-size) !important;
+  }
+  html.mb-tablet #player-full .pf-lyrics-wrap {
+    flex: 1 1 0% !important;
+    width: auto !important;
+    min-width: 0;
+    max-width: none !important;
+    height: clamp(320px, 66svh, 1000px) !important;
+  }
+}
+
+/* 平板竖屏 / 折叠屏内屏（601~899px）：
+   仍按参考图的「左封面 + 右歌词」横向排，封面按 30vw 比例放大；
+   底栏改两行，避免两枚胶囊与右侧音量组在窄宽度里重叠。 */
+@media (max-width: 899.98px) and (min-width: 601px) {
+  html.mb-tablet #player-full .pf-body {
+    flex-direction: row !important;
+    align-items: center !important;
+    justify-content: flex-start !important;
+    gap: 4vw !important;
+    padding: 8px 2.5vw 4px 3.2vw !important;
+    max-width: none !important;
+  }
+  html.mb-tablet #player-full .pf-cover-col {
+    --pf-cover-size: clamp(180px, 30vw, 260px);
+    max-width: 39vw !important;
+    flex-shrink: 0;
+  }
+  html.mb-tablet #player-full .pf-cover {
+    width: var(--pf-cover-size) !important;
+    height: var(--pf-cover-size) !important;
+  }
+  html.mb-tablet #player-full .pf-lyrics-wrap {
+    flex: 1 1 0% !important;
+    width: auto !important;
+    min-width: 0;
+    max-width: none !important;
+    height: clamp(280px, 66svh, 1000px) !important;
+  }
+  html.mb-tablet #player-full .pf-meta {
+    width: min(max(var(--pf-cover-size), 210px), 45vw);
+    margin-top: clamp(12px, 2vh, 20px);
+    gap: 4px;
+  }
+  html.mb-tablet #player-full .pf-title {
+    font-size: clamp(18px, 2.4vw, 26px);
+  }
+  html.mb-tablet #player-full .pf-controls {
+    display: grid !important;
+    grid-template-columns: minmax(0, 1fr) !important;
+    row-gap: clamp(8px, 1.2vh, 14px);
+  }
+  html.mb-tablet #player-full .pf-center {
+    grid-column: 1;
+    grid-row: 1;
+    justify-self: center;
+    gap: clamp(8px, 1.6vw, 14px) !important;
+  }
+  html.mb-tablet #player-full .pf-side-left {
+    grid-column: 1;
+    grid-row: 2;
+    justify-self: start;
+    display: flex;
+    align-items: center;
+    justify-content: flex-start;
+    gap: clamp(8px, 1.4vw, 16px);
+    width: auto;
+    min-width: 0;
+  }
+  html.mb-tablet #player-full .pf-side-right {
+    grid-column: 1;
+    grid-row: 2;
+    justify-self: end;
+    position: static;
+    transform: none;
+    top: auto;
+    right: auto;
+    margin: 0;
+    padding-right: 0 !important;
+    gap: 0 !important;
+  }
+  html.mb-tablet #player-full .pf-lyric-row .pf-lyric-cell {
+    font-size: calc(clamp(15px, 2.2vw, 24px) * var(--lyric-scale, 1)) !important;
+  }
+  html.mb-tablet #player-full .pf-lyric-row .pf-lyric-cell[data-mode="trans"],
+  html.mb-tablet #player-full .pf-lyric-row .pf-lyric-cell[data-mode="roma"] {
+    font-size: calc(clamp(11px, 1.5vw, 17px) * var(--lyric-scale, 1)) !important;
+  }
+}
+
+/* 折叠屏内屏横屏（780~899px）：宽度足够把底栏收回参考图的单行，用紧凑尺寸避免挤压 */
+@media (orientation: landscape) and (min-width: 780px) and (max-width: 899.98px) {
+  html.mb-tablet #player-full .pf-controls {
+    display: grid !important;
+    grid-template-columns: minmax(0, 1fr) auto minmax(0, 1fr) !important;
+    align-items: center;
+    column-gap: 6px !important;
+    position: static !important;
+  }
+  html.mb-tablet #player-full .pf-side-left {
+    grid-column: 1;
+    grid-row: 1;
+    justify-self: start;
+    width: auto;
+    min-width: 0;
+    padding-left: clamp(10px, 2.5vw, 22px);
+    box-sizing: border-box;
+    gap: 0;
+  }
+  html.mb-tablet #player-full .mb-tab-adjust {
+    gap: 6px;
+  }
+  html.mb-tablet #player-full .mb-tab-adjust .lyric-offset.vertical {
+    width: clamp(84px, 10.4vw, 100px);
+    height: clamp(34px, 5vh, 40px);
+    padding: 0 8px !important;
+  }
+  html.mb-tablet #player-full .pf-center {
+    grid-column: 2;
+    grid-row: 1;
+    justify-self: center;
+    gap: 5px !important;
+  }
+  html.mb-tablet #player-full .pf-center .pf-ctl {
+    width: 36px;
+    height: 36px;
+    font-size: 18px;
+  }
+  html.mb-tablet #player-full .pf-center .pf-ctl.pf-play {
+    width: 44px;
+    height: 44px;
+    font-size: 20px;
+  }
+  html.mb-tablet #player-full .pf-side-right {
+    grid-column: 3;
+    grid-row: 1;
+    justify-self: end;
+    margin-left: 0;
+  }
+  html.mb-tablet #player-full .pf-side-right .pf-ctl {
+    width: 36px;
+    height: 36px;
+    font-size: 18px;
+  }
+  html.mb-tablet #player-full #pf-volume.pf-volume {
+    width: clamp(72px, 8vw, 95px) !important;
+  }
 }

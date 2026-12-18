@@ -6259,6 +6259,7 @@ function closePlayerFull() {
   }
   clearTimeout(pfIdleTimer);
   const pfEl = $('player-full');
+  try { if (window.__mbIdleBars) window.__mbIdleBars.show(); } catch (e) {}
   pfEl.classList.add('fade-out');
   setTimeout(() => {
     pf.open = false;
@@ -6286,24 +6287,26 @@ function flashLyricTools() {
   pfToolsTimer = setTimeout(() => wrap.classList.remove('show-tools'), 2500);
 }
 
-// ---------- 沉浸模式（网易云式：5 秒无操作后操作层淡出，单击任意处唤醒） ----------
-// 1.0.35：桌面版原本是 3.2 秒，安卓版按用户要求放宽到 5 秒 —— 平板上 3 秒太急，
-// 常常刚想点按钮界面就淡下去了。
+// ---------- 自动淡出（不再切独立沉浸布局：只隐藏上下操作层） ----------
+// 平板端按新布局常驻大封面 + 大歌词，静置约 3 秒只把底部操作层淡出；
+// 点一下任意处唤醒。独立的 pf-immo 沉浸界面已关闭（见 __mbNoImmersiveMode）。
 let pfIdleTimer = 0;
-const PF_IDLE_MS = 5000;
+const PF_IDLE_MS = 2500;
 
 function pfSleep() {
   const el = $('player-full');
   if (!el || !pf.open) return;
-  // 手机版（bridge.js 打开 __mbNoAutoImmersive）：取消 5 秒静置自动淡出/自动进沉浸。
+  // 手机版（bridge.js 打开 __mbNoAutoImmersive）：取消静置自动淡出/自动进沉浸。
   // 手机上"看着看着界面自己放大"很出戏，改成一碰不动就永远不动，要沉浸自己点右上角。
   if (window.__mbNoAutoImmersive) return;
   el.classList.add('idle');
   document.body.classList.add('pf-idle');
-  // 1.0.35：静置 5 秒不只是"淡出操作层"，而是直接切成左下角那颗按钮的沉浸全屏
-  // —— 封面拉大、歌词区撑满、连系统状态栏一起收起。两套效果共用 bridge 里的 pf-immo，
-  // 这里只负责按时间叫醒/收回，具体怎么藏怎么放大都在 android.css 的 pf-immo 里。
-  try { if (window.__mbImmersive) window.__mbImmersive.enter(); } catch (e) {}
+  // 平板端已去掉独立沉浸界面：静置只负责把上下操作层淡出（见 android.css #player-full.idle），
+  // 同时收起系统状态栏和底部手势条（__mbIdleBars），避免还露着系统栏破坏沉浸感。
+  try {
+    if (window.__mbImmersive && !window.__mbNoImmersiveMode) window.__mbImmersive.enter();
+    else if (window.__mbIdleBars) window.__mbIdleBars.hide();
+  } catch (e) {}
 }
 
 function pfWake() {
@@ -6319,8 +6322,9 @@ function pfWake() {
   if (!guarded) {
     el.classList.remove('idle');
     document.body.classList.remove('pf-idle');
-    // 自动进的全屏，一碰就收回来
-    try { if (window.__mbImmersive) window.__mbImmersive.leave(); } catch (e) {}
+    // 自动进的全屏，一碰就收回来（平板端已关闭独立沉浸布局，无需 leave）
+    try { if (window.__mbImmersive && !window.__mbNoImmersiveMode) window.__mbImmersive.leave(); } catch (e) {}
+    try { if (window.__mbIdleBars) window.__mbIdleBars.show(); } catch (e) {}
   }
   clearTimeout(pfIdleTimer);
   pfIdleTimer = setTimeout(pfSleep, PF_IDLE_MS);
@@ -8266,7 +8270,7 @@ function applyLyricScale() {
   document.documentElement.style.setProperty('--lyric-scale', String(scale));
   // 海报页 A+/A− 控件的数值跟着刷（启动恢复配置时也走这里）
   document.querySelectorAll('[data-fs-val]').forEach(el => {
-    el.textContent = scale.toFixed(1) + '×';
+    el.textContent = 'x' + scale.toFixed(1);
   });
 }
 
@@ -8366,7 +8370,7 @@ function setLyricScaleValue(v, persist = true) {
   applyLyricScale();
   // 海报页竖排控件
   document.querySelectorAll('[data-fs-val]').forEach(el => {
-    el.textContent = clamped.toFixed(1) + '×';
+    el.textContent = 'x' + clamped.toFixed(1);
   });
   // 字号变化会改变行高，重新居中当前行
   centerLyricLine(true);
